@@ -53,16 +53,7 @@ public class Handshake : MonoBehaviour
         Quaternion before = hand.rotation;
         Vector3 goal = Vector3.Lerp(hand.position, meet - fwd * 0.06f + right * 0.035f, w);
         Vector3 hint = Vector3.Lerp((low.position - up.position).normalized, Vector3.down + right * 0.35f - fwd * 0.3f, w);
-
-        float l1 = Vector3.Distance(up.position, low.position), l2 = Vector3.Distance(low.position, hand.position);
-        Vector3 dir = (goal - up.position).normalized;
-        float d = Mathf.Clamp(Vector3.Distance(goal, up.position), Mathf.Abs(l1 - l2) + 0.01f, (l1 + l2) * 0.995f);
-        float cos = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
-        Vector3 bend = Vector3.ProjectOnPlane(hint, dir).normalized;
-        Vector3 elbow = up.position + dir * (l1 * cos) + bend * (l1 * Mathf.Sqrt(1 - cos * cos));
-        Vector3 wrist = up.position + dir * d;
-        up.rotation = Quaternion.FromToRotation(low.position - up.position, elbow - up.position) * up.rotation;
-        low.rotation = Quaternion.FromToRotation(hand.position - low.position, wrist - low.position) * low.rotation;
+        TwoBone(up, low, hand, goal, hint);
 
         // 手掌：手指朝前、拇指朝上（各家骨架軸向不同，用手指的位置推算）
         Transform mid = Bone(p, HumanBodyBones.RightMiddleProximal), thumb = Bone(p, HumanBodyBones.RightThumbProximal);
@@ -72,5 +63,19 @@ public class Handshake : MonoBehaviour
         hand.rotation = Quaternion.Slerp(before, shake, w);
         for (HumanBodyBones f = HumanBodyBones.RightIndexProximal; f <= HumanBodyBones.RightLittleDistal; f++)   // 四指往掌心彎，握住對方
             if (Bone(p, f) is Transform j && j) j.Rotate(Vector3.up, (((int)f - (int)HumanBodyBones.RightIndexProximal) % 3 == 0 ? -4 : -18) * w, Space.World);   // 指根幾乎不彎，不然指尖會刺穿對方的手
+    }
+
+    // 兩段式 IK：轉上臂和前臂，讓手腕到 goal；手肘往 hint 那邊彎（拿杯子也用這個）
+    public static void TwoBone(Transform up, Transform low, Transform hand, Vector3 goal, Vector3 hint)
+    {
+        float l1 = Vector3.Distance(up.position, low.position), l2 = Vector3.Distance(low.position, hand.position);
+        Vector3 dir = (goal - up.position).normalized;
+        float d = Mathf.Clamp(Vector3.Distance(goal, up.position), Mathf.Abs(l1 - l2) + 0.01f, (l1 + l2) * 0.995f);
+        float cos = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+        Vector3 bend = Vector3.ProjectOnPlane(hint, dir).normalized;
+        Vector3 elbow = up.position + dir * (l1 * cos) + bend * (l1 * Mathf.Sqrt(1 - cos * cos));
+        Vector3 wrist = up.position + dir * d;
+        up.rotation = Quaternion.FromToRotation(low.position - up.position, elbow - up.position) * up.rotation;
+        low.rotation = Quaternion.FromToRotation(hand.position - low.position, wrist - low.position) * low.rotation;
     }
 }

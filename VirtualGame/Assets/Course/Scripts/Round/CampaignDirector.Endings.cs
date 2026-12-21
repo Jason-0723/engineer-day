@@ -1,11 +1,12 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // 六個結局各自的一小段戲：黑幕換場 → 一個固定鏡頭 → 兩句話 → 結局卡片
 public partial class CampaignDirector
 {
-    public const string FailInterview = "結局：面試沒過", Scapegoat = "結局：通過試用期，但⋯⋯", Promoted = "結局：轉正加薪", OnTime = "結局：準時下班的人", Survived = "結局：撐過第一週";
+    public const string FailInterview = "結局：面試沒過", Scapegoat = "結局：通過試用期，但⋯⋯", Promoted = "結局：轉正加薪", OnTime = "結局：準時下班的人", Survived = "結局：撐過第一週", Rescued = "結局：被救回來的人", Accomplice = "結局：共犯";
     static readonly Vector3 Hall = new Vector3(1.7f, 0, -1.2f);   // 辦公室中間的空地
     const float ShakeGap = 0.41f;   // 主管手臂短，兩人各離中間超過 0.41 公尺就握不到
 
@@ -147,10 +148,65 @@ public partial class CampaignDirector
         (FailInterview, "面試拿到的星星沒有超過一半", 50, 1, null),
         (Scapegoat, "週五答應主管，幫他在漏洞報告上簽名", 60, 2, "scapegoat"),
         (Promoted, "主管信任 75 以上，而且拿到七成二以上的星星", 80, 3, null),
-        (OnTime, "不替主管背鍋，而且主管信任 60 以上", 65, 2, "whistle"),
+        (OnTime, "不替主管背鍋，主管信任 60 以上，但沒達到加薪標準", 65, 2, "whistle"),
         (Survived, "主管信任 45 以上，但還不到加薪的標準", 50, 2, null),
         (FailTitle, "主管信任掉到 45 以下", 30, 1, null),
     };
+
+    // ───── 結局收集：記住解過哪幾個，下次可以往下一個解（2026-12-22 試玩） ─────
+    public const string EndingsKey = "endings_seen";   // 跟進度分開存，重新開始也不會消失；第 n 個位元＝第 n 個結局
+    static readonly string[] HiddenEndings = { Rescued, Accomplice };   // 隱藏支線，接在六個主結局後面
+    static bool galleryShown;   // 剛在結尾看過圖鑑，重新載入後就不再跳一次
+
+    public static bool EndingSeen(int i) => (PlayerPrefs.GetInt(EndingsKey) >> i & 1) == 1;
+    // 還沒解過的第一個主結局；六個都解完是 -1
+    public static int NextEnding(int seen) { for (int i = 0; i < Endings.Length; i++) if ((seen >> i & 1) == 0) return i; return -1; }
+
+    static void Unlock(string title)
+    {
+        int i = Array.FindIndex(Endings, e => e.title == title);
+        if (i < 0) i = Endings.Length + Array.IndexOf(HiddenEndings, title);
+        PlayerPrefs.SetInt(EndingsKey, PlayerPrefs.GetInt(EndingsKey) | 1 << i);
+        PlayerPrefs.Save();
+    }
+
+    IEnumerator Gallery(string button)
+    {
+        int seen = PlayerPrefs.GetInt(EndingsKey), next = NextEnding(seen), count = 0, hidden = 0;
+        for (int i = 0; i < Endings.Length; i++) if (EndingSeen(i)) count++;
+        for (int i = 0; i < HiddenEndings.Length; i++) if (EndingSeen(Endings.Length + i)) hidden++;
+        Font f = DayManager.UiFont;
+        Vector2 top = new Vector2(0, 1);
+        Color grey = new Color(0.35f, 0.35f, 0.38f), red = new Color32(0xc8, 0x35, 0x35, 255);
+        RectTransform page = Ui.Rect("Gallery", ui.transform, new Color32(0xfb, 0xf8, 0xef, 255), new Vector2(0.5f, 0.5f), new Vector2(0, 20), new Vector2(1180, 760));
+        Ui.Label(page, $"結局收集　{count} / {Endings.Length}", 50, Ink, top, new Vector2(60, -30), new Vector2(1060, 76), DayManager.TitleFont, TextAnchor.MiddleLeft);
+        for (int i = 0; i < Endings.Length; i++)
+        {
+            float y = -120 - i * 80;
+            bool got = EndingSeen(i), target = i == next, now = Endings[i].title == Ending;
+            if (target) Ui.Rect("Target", page, new Color(1f, 0.85f, 0.35f, 0.45f), top, new Vector2(40, y), new Vector2(1100, 78));
+            Ui.Rect("Rule", page, new Color(0, 0, 0, 0.15f), top, new Vector2(60, y), new Vector2(1060, 2));
+            Ui.Label(page, $"{i + 1}　{(got ? Endings[i].title.Substring(3) : "？？？")}", 30, got ? Ink : grey, top, new Vector2(60, y - 14), new Vector2(370, 50), f, TextAnchor.MiddleLeft);
+            Ui.Label(page, got || target ? Endings[i].how : "還沒解到", 24, grey, top, new Vector2(430, y - 14), new Vector2(570, 50), f, TextAnchor.MiddleLeft);
+            Ui.Label(page, now ? "這次" : got ? "已解" : target ? "下一個" : "", 26, target || now ? red : grey, top, new Vector2(1010, y - 14), new Vector2(110, 50), f, TextAnchor.MiddleRight);
+        }
+        Ui.Label(page, $"隱藏支線　{hidden} / {HiddenEndings.Length}" + (hidden < HiddenEndings.Length && EndingSeen(Endings.Length - 1) ? "　提示：試用期沒過的那晚，留意手機跳出的廣告" : ""), 24, grey, top, new Vector2(60, -612), new Vector2(1060, 40), f, TextAnchor.MiddleLeft);
+        if (next < 0) Ui.Label(page, "六個結局全部解完了！", 30, red, top, new Vector2(60, -672), new Vector2(600, 50), f, TextAnchor.MiddleLeft);
+        bool go = false;
+        Ui.Button(page, button, Gold, Ink, new Vector2(410, -318), new Vector2(300, 70), f, () => go = true);
+        Reading = "結局收集";
+        WaitingContinue = true;
+        while (!go && WaitingContinue) yield return null;
+        WaitingContinue = false;
+        Destroy(page.gameObject);
+    }
+
+    IEnumerator GalleryThenRestart()
+    {
+        yield return Gallery("再玩一次");
+        galleryShown = true;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+    }
 
     IEnumerator Preview(int n)
     {

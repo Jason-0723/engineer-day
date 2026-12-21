@@ -100,7 +100,7 @@ public partial class CampaignDirector
         office.PoliceLights = false;
         bar.SetActive(false);
 
-        string title = helped ? "結局：被救回來的人" : "結局：共犯";
+        string title = helped ? Rescued : Accomplice;
         string body = helped
             ? "你留下的警告，讓那位大學生沒有匯款；你送出去的位置，讓警方找到了這裡。\n你以人口販運受害者的身分，被送回台灣。"
             : "你以詐欺共犯的身分被上銬帶走。\n你寫的每一行程式，都成了起訴書上的證據。技術無罪，但寫黑心程式會坐牢。";

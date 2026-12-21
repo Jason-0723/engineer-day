@@ -43,7 +43,7 @@ public class TreeGame : MonitorGame
 
     void Show()
     {
-        foreach (Button x in items) Destroy(x.gameObject);
+        foreach (Button x in items) if (x) Destroy(x.gameObject);   // 試玩結束時 Clear 已經刪掉了
         items.Clear();
         var names = new List<string>();
         if (a < 0) foreach (var t in Tree) names.Add("▸ " + t.name);

@@ -39,7 +39,8 @@ public class OfficeLife : MonoBehaviour
     public bool PoliceLights { get; set; }   // 警察攻堅：紅藍警燈
 
     // ── 聲音 ──
-    AudioSource sfx, rain, steps, heart;
+    AudioSource sfx, rain, steps, heart, music;
+    public bool ErrandMusic { get; set; }   // 走動的關卡沒有螢幕小遊戲，導演自己開關音樂
     AudioClip ding, thud;
 
     // ── 壓力畫面 ──
@@ -111,6 +112,7 @@ public class OfficeLife : MonoBehaviour
         ding = ProceduralAudio.Ding(); thud = ProceduralAudio.Thud();
         rain = Loop(ProceduralAudio.Rain(), 0);
         heart = Loop(ProceduralAudio.Heartbeat(), 0);
+        music = Loop(ProceduralAudio.Bgm(), 0);
         GameObject s = new GameObject("Boss Footsteps");
         steps = s.AddComponent<AudioSource>();
         steps.clip = ProceduralAudio.Footsteps();
@@ -158,17 +160,23 @@ public class OfficeLife : MonoBehaviour
 
     public void GameStart(MonitorGame g, float seconds, string[] dayPings, bool interviewing)
     {
+        seconds = Mathf.Min(seconds, 70);   // 關卡時間變長了，但訊息和主管還是要在前一分鐘左右出現
         game = g;
         pings = interviewing ? null : dayPings;
         nextPing = Time.time + seconds * Random.Range(0.45f, 0.6f);   // 先讓玩家專心玩一半，訊息「叮」才來（太早來會打斷剛上手的時候）
-        // 主管走過背後：面試時不會（他是面試官），越後面的日子越常來
-        float chance = interviewing ? 0 : 0.2f + 0.15f * day;
-        if (Random.value < chance) walk = StartCoroutine(BossWalksBy(Random.Range(0.25f, 0.6f) * seconds));
+        // 主管巡視：整關一直來回走（2026-12-21 試玩：一關最多來一次，沒有緊張感）；面試時不會（他是面試官），魔王關也不會（已經夠亂）
+        patrol = !interviewing;
+        nextWalk = Time.time + Random.Range(8f, 14f);
     }
+
+    bool patrol;
+    float nextWalk;
+    float WalkGap => Mathf.Lerp(24f, 12f, day / 3f) * Random.Range(0.8f, 1.25f);   // 走完到下一趟隔幾秒：越後面的日子越常巡
 
     public void GameEnd()
     {
         game = null;
+        patrol = false;
         if (walk != null) { StopCoroutine(walk); walk = null; }
         bossHere = false;
         steps.Stop();
@@ -190,12 +198,21 @@ public class OfficeLife : MonoBehaviour
         foreach (RainWindow w in rainViews) w.Show(Mathf.InverseLerp(0.5f, 0.75f, gloom), (night ? 0.2f : 1) + flash);
 
         // 壓力：技術債、主管信任低、小遊戲最後 10 秒
-        float s = Mathf.Clamp01(director.Debt / 8f) * 0.5f + (director.Trust < CampaignDirector.TrustSurvive ? 0.3f : 0);
+        float s = Mathf.Clamp01(director.Debt / 8f) * 0.5f + (director.Trust < CampaignDirector.TrustSurvive ? 0.3f : 0) + director.Stress * 0.4f;
         if (game != null && game.Running && game.TimeLeft < 10) s += 0.4f;
         stress = Mathf.Lerp(stress, Mathf.Clamp01(s), Time.deltaTime * 2);
         if (vignette) vignette.intensity.value = baseVignette + 0.3f * stress;
         heart.volume = Mathf.MoveTowards(heart.volume, heartTarget, Time.deltaTime * 0.5f);
+        // 背景音樂：關卡進行中才有；摸魚、回訊息時壓小聲；最後 15 秒或壓力爆表時加快
+        bool playing = ErrandMusic || game != null && game.Running;
+        music.volume = Mathf.MoveTowards(music.volume, !playing ? 0 : game != null && game.Frozen ? 0.05f : 0.2f, Time.deltaTime * 0.4f);
+        music.pitch = Mathf.MoveTowards(music.pitch, game != null && game.Running && (game.TimeLeft < 15 || game.Rush > 1) ? 1.12f : 1, Time.deltaTime * 0.2f);
 
+        if (patrol && walk == null && game != null && game.Running && Time.time >= nextWalk)
+        {
+            walk = StartCoroutine(BossWalksBy(0));
+            nextWalk = Time.time + 6.5f + WalkGap;   // 一趟大約走 6 秒
+        }
         if (game != null && game.Running && pings != null && pings.Length > 0 && Time.time >= nextPing)
         {
             // 越後面的日子、技術債越高，訊息來得越頻繁
@@ -264,8 +281,9 @@ public class OfficeLife : MonoBehaviour
     // 主管離你背後多近：0＝還遠、1＝就在背後
     public float BossNear => walk != null && bossHere ? Mathf.Clamp01(1 - (Vector3.Distance(steps.transform.position, desk) - 1.5f) / 3f) : 0;
     bool bossHere;
+    public int Walks { get; private set; }   // 給測試：主管總共巡了幾趟
 
-    public void CallBoss(float after) { if (walk == null) walk = StartCoroutine(BossWalksBy(after)); }
+    public void CallBoss(float after) { if (walk == null) { walk = StartCoroutine(BossWalksBy(after)); nextWalk = Time.time + after + 6.5f + WalkGap; } }
 
     IEnumerator BossWalksBy(float after)
     {
@@ -273,6 +291,7 @@ public class OfficeLife : MonoBehaviour
         Vector3 from = desk + new Vector3(3.2f, 0, -3.2f), behind = desk + new Vector3(0.35f, 0, -1.45f), to = desk + new Vector3(-2.6f, 0, -2.8f);
         steps.transform.position = from;
         bossHere = true;
+        Walks++;
         steps.Play();
         yield return Move(from, behind, 3f);
         int trust = director.Trust;

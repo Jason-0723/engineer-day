@@ -56,6 +56,7 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
     public int TotalStars { get { int s = 0; foreach (int v in stars.Values) s += v; return s; } }
     public List<string> LastChoices { get; } = new List<string>();   // 給測試：上一次選項畫面的順序
     public string Ending { get; private set; }
+    public IReadOnlyDictionary<string, int> Stars => stars;   // 給測試：看每一關拿幾顆
     public string Reading { get; private set; } = "";   // 給模擬真人試玩：現在畫面上要讀的字（算閱讀時間）
     string readExtra;   // 公文內容：跟著下一句一起讀
     public Transform Focus => dofTarget;   // 給測試：現在特寫的是誰的頭
@@ -161,6 +162,8 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
     IEnumerator Run()
     {
         int startDay = 0, startLevel = 0;
+        if (PlayerPrefs.GetInt(EndingsKey) != 0 && !galleryShown) yield return Gallery("開始");
+        galleryShown = false;
         bool resume = false;
         if (Load() is Progress p)
         {
@@ -175,6 +178,7 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
             yield return Card("工程師的一天", $"要從哪裡開始？\n\n【從面試開始】銘傳大學校園徵才，考資工基本功（{data.days[0].levels.Length} 關），拿到一半以上的星星就錄取。\n\n【直接上班】跳過面試，你已經是「火箭外送」的新進工程師，直接上班三天。",
                 "從面試開始", null, "直接上班", null, () => { startDay = 1; flags.Add(SkipInterview); });
         }
+        if (!resume) yield return ControlsCard();
         PlanPrinter(startDay, startLevel);
         for (int d = startDay; d < data.days.Length; d++)
         {
@@ -215,19 +219,16 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
                 SaveAt(d, i);
                 office.SetLevel(i, day.levels.Length);
                 office.RefreshDesk();
-                yield return Map(lv);
-                yield return LevelTalk(lv);
-                // 玩一次 → 看結果 → 選「再試一次」就再跑一圈，不重玩就 break 離開。星星只留最高的那次
+                // 地圖上可以點已經玩過的關卡重玩（2026-12-21 試玩：要能回去玩、自己選關），重玩完回到地圖，直到選下一關
                 while (true)
                 {
-                    int got = -1;
-                    string summary = "";
-                    yield return Play(lv, (s, msg) => { got = s; summary = msg; });
-                    stars[lv.id] = Mathf.Max(stars.TryGetValue(lv.id, out int old) ? old : 0, got);
-                    bool retry = false;
-                    yield return Result(lv, got, summary, r => retry = r);
-                    if (!retry) break;
+                    mapPick = lv;
+                    yield return Map(lv);
+                    if (mapPick == lv) break;
+                    yield return PlayUntilDone(mapPick);
                 }
+                yield return LevelTalk(lv);
+                yield return PlayUntilDone(lv);
                 if (d == printerDay && i == printerAfter) yield return Printer();
             }
             if (interviewing)
@@ -240,6 +241,29 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
             yield return DayEnd(d);
         }
         yield return ShowEnding();
+    }
+
+    // 玩一次 → 看結果 → 選「再試一次」就再跑一圈，不重玩就離開。星星只留最高的那次
+    IEnumerator PlayUntilDone(Level lv)
+    {
+        while (true)
+        {
+            int got = -1;
+            string summary = "";
+            yield return Play(lv, (s, msg) => { got = s; summary = msg; });
+            stars[lv.id] = Mathf.Max(stars.TryGetValue(lv.id, out int old) ? old : 0, got);
+            bool retry = false;
+            yield return Result(lv, got, summary, r => retry = r);
+            if (!retry) break;
+        }
+    }
+
+    Level mapPick;   // 地圖上選了哪一關：下一關，或已經玩過、要重玩的那關
+    public bool ReplayFromMap(string id)   // 給測試：在地圖上點已經玩過的關卡
+    {
+        if (Now != Phase.Map || interviewing || !stars.ContainsKey(id)) return false;
+        foreach (Day day in data.days) foreach (Level l in day.levels) if (l.id == id) { mapPick = l; WaitingContinue = false; return true; }
+        return false;
     }
 
     // ───── 存檔：每關開頭存一次，下次可以從那一關接著玩 ─────
@@ -369,10 +393,14 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
                 bool done = stars.ContainsKey(lv.id), current = lv == next;
                 Color bg = current ? Gold : done ? new Color(1, 1, 1, 0.18f) : new Color(1, 1, 1, 0.06f);
                 RectTransform node = Ui.Rect("Node", map.transform, bg, new Vector2(0, 1), new Vector2(40 + c * cell, -165 - r * 190), new Vector2(cell - 12, 130));
-                string st = done ? new string('★', stars[lv.id]) + new string('☆', 3 - stars[lv.id]) : current ? "▶ 下一關" : "（未解鎖）";
+                string st = done ? new string('★', stars[lv.id]) + new string('☆', 3 - stars[lv.id]) + (interviewing || current ? "" : "　↻ 重玩") : current ? "▶ 下一關" : "（未解鎖）";
                 string hard = "難度 " + new string('▮', lv.diff + 1) + new string('▯', 5 - lv.diff);   // 越後面越難
                 Ui.Label(node, $"{lv.id}　{lv.name}\n{hard}\n{st}", 22, current ? Ink : Color.white, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(cell - 22, 124), DayManager.UiFont, TextAnchor.MiddleCenter);
                 if (current) node.gameObject.AddComponent<Button>().onClick.AddListener(() => WaitingContinue = false);
+                else if (done && !interviewing)   // 玩過的關卡：點了就重玩
+                {
+                    node.gameObject.AddComponent<Button>().onClick.AddListener(() => { mapPick = lv; WaitingContinue = false; });
+                }
             }
             row = r + 1;
         }
@@ -430,12 +458,14 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
     // 玩一關：切鏡頭 → 怎麼玩的說明卡 → 倒數 3 秒 → 開始 → 等到玩完
     IEnumerator Play(Level lv, Action<int, string> done)
     {
+        if (IsErrand(lv.game)) { yield return PlayErrand(lv, done); yield break; }   // 走動的關卡不在電腦上玩
         Cut(gameCam, null);
         if (interviewing) { player.transform.SetPositionAndRotation(seat.position, seat.rotation); SnapCamera(); }   // 從面試官前面坐回電腦前：直接換過去，鏡頭不要飛過整間教室
         player.CrossFadeInFixedTime("Typing", 0.2f);
         // 這裡只知道 g 是「某一種小遊戲」，不管是哪一種都一樣呼叫 Begin。這就是多型
         MonitorGame g = games[lv.game];
-        yield return HowToCard(lv, g);
+        if (!interviewing && !practised && memes == 0 && answered == 0) yield return PracticeSlack();
+        yield return HowToCard(lv, g.Title, g.HowTo, g.Controls, g is BossGame ? null : g);
         Now = Phase.Game;
         hud.gameObject.SetActive(true);
         hud.text = $"{lv.id}　{lv.name}";
@@ -445,7 +475,7 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
         bool finished = false;
         g.Begin(difficulty, lv.seconds, (s, msg) => { finished = true; done(s, msg); });
         office.GameStart(g, lv.seconds, data.days[curDay].pings, interviewing);
-        if (!(g is BossGame)) DistractStart(lv.seconds);   // 魔王關自己就夠亂了
+        DistractStart(lv.seconds);   // 魔王關也要有壓力條（2026-12-21 試玩：3-6 壓力值不見了）
         // g.Begin 馬上就會回來，真正玩完時才會呼叫上面那個函式把 finished 改成 true；在那之前每格等一次
         while (!finished) yield return null;
         DistractEnd();
@@ -461,7 +491,13 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
         string title = got > 0 ? $"過關！　{new string('★', got)}{new string('☆', 3 - got)}" : "沒過關⋯⋯";
         string body = $"{summary}\n\n【小知識】{lv.learn}";
         if (!string.IsNullOrEmpty(lv.myth)) body += $"\n\n【刻板印象\u00A0vs\u00A0真相】{lv.myth}";
-        if (got > 0 || interviewing) { yield return Card(title, body, interviewing && got == 0 ? "下一題（面試只有一次機會）" : "回關卡地圖"); retry(false); }
+        if (interviewing || got >= 3) { yield return Card(title, body, interviewing && got == 0 ? "下一題（面試只有一次機會）" : "回關卡地圖"); retry(false); }
+        else if (got > 0)   // 過了但沒滿星：可以再挑戰
+        {
+            bool again = false;
+            yield return Card(title, body, "回關卡地圖", null, "再試一次（拿更多星）", () => again = false, () => again = true);
+            retry(again);
+        }
         else
         {
             bool again = false;
@@ -510,7 +546,7 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
         bar.SetActive(false);
         yield return Night(day);
         if (d < data.days.Length - 1)
-            yield return Card($"{day.name}　結束", $"今天的星星 {dayStars} / {day.levels.Length * 3}\n主管信任 {trust}　技術債 {debt}\n摸魚點數 {memes * 100}（被抓 {caught} 次）　已讀不回 {ignored} 則\n\n技術債越高，明天的關卡就越難。", "回家睡一覺");
+            yield return Card($"{day.name}　結束", $"今天的星星 {dayStars} / {day.levels.Length * 3}\n主管信任 {trust}　技術債 {debt}\n摸魚賺回 ${memes * MemePay}（被抓 {caught} 次）　已讀不回 {ignored} 則\n\n技術債越高，明天的關卡就越難。", "回家睡一覺");
     }
 
     // ───── 接著家人或朋友傳訊息來：同一個聊天視窗，換一個聊天室 ─────
@@ -572,9 +608,10 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
     void EndWith(string title, string body)
     {
         ClearSave();
+        Unlock(title);
         Now = Phase.Ending;
         Ending = title;
-        StartCoroutine(Card(title, body + $"\n\n{PlayTime}\n\n你不是一個人，辛苦了。\n累了，請找人說說話：衛福部安心專線 1925", title == FailInterview ? "再玩一次" : "看成績單", () => { if (title == FailInterview) SceneManager.LoadScene(SceneManager.GetActiveScene().name); else StartCoroutine(Report()); }));
+        StartCoroutine(Card(title, body + $"\n\n{PlayTime}\n\n你不是一個人，辛苦了。\n累了，請找人說說話：衛福部安心專線 1925", title == FailInterview ? "結局收集" : "看成績單", () => StartCoroutine(title == FailInterview ? GalleryThenRestart() : Report())));
     }
 
     // 結局的信任門檻（亂選平均落在 50 上下，認真選才拿得到 75 以上）
@@ -596,6 +633,7 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
         // 生活：這一週有沒有好好回家、赴約、回訊息
         if (life >= 3) body += "\n週末你回家吃了媽媽煮的飯，也補送了阿凱生日禮物。工作很重要，但你沒有弄丟自己的生活。";
         else if (life <= -1) body += "\n這一週，你手機裡有好幾個沒回的對話框。記得：工作只是生活的一部分。";
+        Unlock(title);
         yield return EndScene(title);
         // 試用期沒過：回家路上手機跳出海外高薪職缺廣告，點進去就是詐騙園區支線
         if (title == FailTitle)
@@ -891,64 +929,12 @@ public partial class CampaignDirector : MonoBehaviour   // 詐騙支線在 Campa
         cheerUntil = Time.time + 2.5f;
     }
 
-    // 「怎麼玩」：琥珀色復古終端機（跟遊戲主色金黃一致）。左邊兩頁（簡介／操作）用箭頭翻，右邊是關卡名和「準備完成」
-    static readonly Color Phosphor = new Color32(0xff, 0xc2, 0x5a, 255), Crt = new Color32(0x1a, 0x12, 0x08, 245);
-
-    IEnumerator HowToCard(Level lv, MonitorGame g)
-    {
-        Now = Phase.Card;
-        bool go = false;
-        int page = 0;
-        Font f = DayManager.UiFont;
-        Vector2 mid = new Vector2(0.5f, 0.5f);
-        RectTransform screen = Frame(ui.transform, Vector2.zero, new Vector2(1300, 720));
-        Ui.Label(screen, "系統初始化完成，正在等待測試對象⋯⋯", 24, Phosphor, mid, new Vector2(0, 325), new Vector2(1220, 30), f, TextAnchor.MiddleLeft);
-        Ui.Label(screen, $"下次測驗：{g.Title}", 40, Phosphor, mid, new Vector2(0, 278), new Vector2(1220, 56), f, TextAnchor.MiddleLeft);
-        Ui.Rect("Line", screen, Phosphor, mid, new Vector2(0, 240), new Vector2(1220, 3));
-
-        RectTransform left = Frame(screen, new Vector2(-280, -60), new Vector2(620, 520));
-        Text tab = Ui.Label(left, "", 36, Phosphor, mid, new Vector2(0, 218), new Vector2(560, 50), f, TextAnchor.MiddleLeft);
-        Ui.Rect("Line", left, Phosphor, mid, new Vector2(0, 186), new Vector2(614, 3));
-        Text body = Ui.Label(left, "", 36, Phosphor, mid, new Vector2(0, -10), new Vector2(560, 370), f, TextAnchor.UpperLeft);
-        Ui.Rect("Line", left, Phosphor, mid, new Vector2(0, -205), new Vector2(614, 3));
-        Text pageNo = Ui.Label(left, "", 24, Phosphor, mid, new Vector2(-110, -232), new Vector2(340, 40), f, TextAnchor.MiddleLeft);
-        void Show()
-        {
-            tab.text = page == 0 ? "簡介" : "操作";
-            body.text = "＞" + (page == 0 ? g.HowTo : g.Controls).Replace("\n", "\n\n＞");   // 全形＞後面不留空白：半形空白會被當成換行點，整句被擠到下一行
-            pageNo.text = $"頁次：{page + 1} / 2";
-            FitText(body, 36, 20);   // 說明太長才縮小，不超出框
-        }
-        Ui.Button(left, "◀", Crt, Phosphor, new Vector2(180, -232), new Vector2(70, 40), f, () => { page = 0; Show(); });
-        Ui.Button(left, "▶", Crt, Phosphor, new Vector2(260, -232), new Vector2(70, 40), f, () => { page = 1; Show(); });
-        Show();
-
-        Ui.Label(screen, $"關卡 {lv.id}", 30, Phosphor, mid, new Vector2(360, 160), new Vector2(460, 40), f, TextAnchor.MiddleLeft);
-        Ui.Label(screen, lv.name, 34, Phosphor, mid, new Vector2(360, 110), new Vector2(460, 50), f, TextAnchor.MiddleLeft);
-        Ui.Label(screen, $"限時 {lv.seconds:0} 秒", 30, Phosphor, mid, new Vector2(360, 55), new Vector2(460, 40), f, TextAnchor.MiddleLeft);
-        Ui.Rect("Ready Frame", screen, Phosphor, mid, new Vector2(360, -120), new Vector2(460, 110));
-        Reading = g.HowTo + g.Controls;
-        Ui.Button(screen, "準 備 完 成", Crt, Phosphor, new Vector2(360, -120), new Vector2(450, 100), f, () => go = true).GetComponentInChildren<Text>().fontSize = 40;
-
-        WaitingContinue = true;
-        while (!go && WaitingContinue) yield return null;
-        WaitingContinue = false;
-        Destroy(screen.parent.gameObject);
-    }
-
     // 字從 max 開始試，排出來超過框的高度才一級一級縮小
     // （不用 Unity 的 Best Fit：它常常直接縮到最小字，簡介和公文的字會小得看不清楚）
     public static void FitText(Text t, int max, int min)
     {
         float h = t.rectTransform.rect.height;
         for (t.fontSize = max; t.fontSize > min && t.preferredHeight > h; t.fontSize -= 2) { }
-    }
-
-    // 框：外面一層亮琥珀當邊線，回傳裡面的深色底（子物件放這裡）
-    static RectTransform Frame(Transform parent, Vector2 pos, Vector2 size)
-    {
-        RectTransform border = Ui.Rect("Frame", parent, Phosphor, new Vector2(0.5f, 0.5f), pos, size);
-        return Ui.Rect("Inside", border, Crt, new Vector2(0.5f, 0.5f), Vector2.zero, size - new Vector2(6, 6));
     }
 
     // 大卡片：標題＋一段文字＋一或兩顆按鈕（第二顆按鈕給「跳過」用）

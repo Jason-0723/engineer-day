@@ -81,4 +81,27 @@ public static class ProceduralAudio
     // 鐵門關上：很低的一聲重擊
     public static AudioClip Thud() => Make("Thud", 1.2f, (t, r) =>
         Mathf.Exp(-t * 6f) * (0.8f * Mathf.Sin(2 * Mathf.PI * 45f * t) + 0.3f * ((float)r.NextDouble() * 2 - 1)));
+
+    // 挑戰關卡的背景音樂（2026-12-21 試玩：加 BGM 比較緊張）：A 小調、120 BPM、Am Am F G 四小節＝8 秒循環
+    // 大鼓每拍一下、反拍開鈸、八分音符的貝斯、十六分音符的琶音
+    static readonly float[] BgmRoot = { 55f, 55f, 43.65f, 49f };                 // A1 A1 F1 G1
+    static readonly int[][] BgmChord = { new[] { 0, 3, 7 }, new[] { 0, 3, 7 }, new[] { 0, 4, 7 }, new[] { 0, 4, 7 } };
+    static readonly int[] BgmBassOct = { 1, 1, 2, 1, 1, 2, 1, 2 };
+    public static AudioClip Bgm() => Make("Bgm", 8f, (t, r) =>
+    {
+        float beat = t * 2f;                                  // 一拍 0.5 秒
+        int bar = (int)(beat / 4) % 4;
+        float tb = (beat % 1f) * 0.5f;                        // 這一拍開始後幾秒
+        float kick = Mathf.Exp(-tb * 12f) * Mathf.Sin(2 * Mathf.PI * (45f * tb + 75f * (1 - Mathf.Exp(-tb * 25f)) / 25f));
+        int eighth = (int)(beat * 2);
+        float te = (beat * 2 % 1f) * 0.25f;
+        float hat = eighth % 2 == 1 ? ((float)r.NextDouble() * 2 - 1) * Mathf.Exp(-te * 60f) * 0.35f : 0;
+        float fb = BgmRoot[bar] * 2 * BgmBassOct[eighth % 8], pb = 2 * Mathf.PI * fb * te;
+        float bass = Mathf.Exp(-te * 6f) * (Mathf.Sin(pb) + 0.5f * Mathf.Sin(2 * pb) + 0.33f * Mathf.Sin(3 * pb)) * 0.5f;
+        int step = (int)(beat * 4) % 4;
+        float ts = (beat * 4 % 1f) * 0.125f;
+        float fa = BgmRoot[bar] * 8 * Mathf.Pow(2, (BgmChord[bar][step % 3] + (step == 3 ? 12 : 0)) / 12f), pa = 2 * Mathf.PI * fa * ts;
+        float arp = Mathf.Exp(-ts * 18f) * (Mathf.Sin(pa) + 0.3f * Mathf.Sin(3 * pa)) * 0.22f;
+        return 0.55f * (0.9f * kick + hat + bass + arp);
+    });
 }

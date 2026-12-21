@@ -50,6 +50,71 @@ public class RoundTest
         Assert.That(worst, Is.InRange(0.01f, 0.14f), "結局的握手鬆開了");
     }
 
+    [Test]
+    public void NextEndingIsFirstUnseen()
+    {
+        Assert.AreEqual(0, CampaignDirector.NextEnding(0));
+        Assert.AreEqual(1, CampaignDirector.NextEnding(0b000101));
+        Assert.AreEqual(-1, CampaignDirector.NextEnding(0b111111));
+        Assert.AreEqual(5, CampaignDirector.NextEnding(0b11011111), "隱藏結局不能算進六個主結局");
+    }
+
+    // 解過結局後重開遊戲：一開始就看得到收集頁，按開始會關掉
+    [UnityTest, Timeout(120000)]
+    public IEnumerator GalleryShowsOnLaunch()
+    {
+        EditorSceneManager.OpenScene("Assets/Course/Scenes/Round1.unity");
+        EditorSettings.enterPlayModeOptionsEnabled = true;
+        EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload;
+        PlayerPrefs.SetInt(CampaignDirector.EndingsKey, 0b010101);
+        yield return new EnterPlayMode();
+        CampaignDirector d = Object.FindFirstObjectByType<CampaignDirector>();
+        float until = Time.realtimeSinceStartup + 30;
+        while (!GameObject.Find("Gallery")) { Assert.Less(Time.realtimeSinceStartup, until, "開場沒有結局收集"); yield return null; }
+        yield return new WaitForSecondsRealtime(0.5f);
+        Snap("campaign_gallery_launch");
+        d.Continue();
+        yield return new WaitForSecondsRealtime(0.5f);
+        Assert.IsNull(GameObject.Find("Gallery"), "按開始後收集頁沒有關掉");
+        Assert.IsTrue(d.WaitingContinue, "收集頁之後沒有接到開始選單");
+    }
+
+    // 隱藏支線：試用期沒過 → 點海外高薪廣告 → 詐騙園區；偷偷求救和照做各走到自己的結局（也順便拍報告用的照片）
+    [UnityTest, Timeout(300000)]
+    public IEnumerator ScamBranchReachesItsEnding([Values(true, false)] bool helped)
+    {
+        EditorSceneManager.OpenScene("Assets/Course/Scenes/Round1.unity");
+        EditorSettings.enterPlayModeOptionsEnabled = true;
+        EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload;
+        CampaignDirector.PreviewEnding = 6;   // 試用期沒過
+        yield return new EnterPlayMode();
+        CampaignDirector d = Object.FindFirstObjectByType<CampaignDirector>();
+        float until = Time.realtimeSinceStartup + 180;
+        bool sawAd = false, sawChoice = false;
+        while (!(d.Now == CampaignDirector.Phase.Ending && d.Ending.StartsWith("結局：") && d.Ending != "結局：試用期沒過"))
+        {
+            Assert.Less(Time.realtimeSinceStartup, until, "詐騙支線卡住了");
+            if (d.WaitingChoice)
+            {
+                int apply = d.LastChoices.FindIndex(c => c.Contains("立即應徵"));
+                int warn = d.LastChoices.FindIndex(c => c.Contains("偷偷"));
+                if (apply >= 0 || warn >= 0) yield return new WaitForSecondsRealtime(1.2f);   // 等選項的字淡入完再拍
+                if (apply >= 0) { Snap("campaign_scam_ad"); sawAd = true; d.Pick(apply); }
+                else if (warn >= 0) { if (!sawChoice) Snap("campaign_scam_choice"); sawChoice = true; d.Pick(helped ? warn : (warn == 0 ? 1 : 0)); }
+                else d.Pick(0);
+            }
+            else if (d.WaitingContinue) d.Continue();
+            yield return null;
+        }
+        Assert.IsTrue(sawAd && sawChoice, "沒有看到廣告或求救的選項");
+        Assert.AreEqual(helped ? "結局：被救回來的人" : "結局：共犯", d.Ending);
+        Assert.IsTrue(CampaignDirector.EndingSeen(5) && CampaignDirector.EndingSeen(helped ? 6 : 7), "結局沒有記到收集裡");
+        yield return new WaitForSecondsRealtime(1.5f);
+        Snap(helped ? "campaign_scam_rescued" : "campaign_scam_accomplice");
+    }
+
+    static UnityEngine.UI.Button ButtonWith(string text) => System.Array.Find(Object.FindObjectsByType<UnityEngine.UI.Button>(FindObjectsSortMode.None), b => b.GetComponentInChildren<UnityEngine.UI.Text>() is var t && t && t.text == text);
+
     [UnityTest, Timeout(900000)]
     public IEnumerator PlaysAllLevels([Values(0, 1)] int policy)
     {
@@ -65,15 +130,22 @@ public class RoundTest
         Time.timeScale = 4;   // 加速，不影響規則
         var rng = new System.Random(policy + 7);
         var snapped = new HashSet<string>();
+        var erranded = new Dictionary<string, int>();   // 走動關卡 → 最多完成幾件
         faceChecks = 0;
         faceProblems.Clear();
         lastFaceFail = null;
         float until = Time.realtimeSinceStartup + 600f;
         var life = Object.FindFirstObjectByType<OfficeLife>();
         float dryAt = 0;
-        int games = 0, picks = 0, shakes = 0;
+        int games = 0, picks = 0, shakes = 0, cards = 0, trials = 0;
         float worstPalmGap = 0;
         float nextAuto = 0;
+        // 2026-12-21 試玩回饋的檢查：手拿杯子、方塊按住連發、壓力條、主管一關巡好幾趟、挑戰關有 BGM
+        float musicUntil = 0, maxStress = 0, worstCupGap = 0;
+        int cupChecks = 0, levelWalks = 0, mostWalks = 0, walksAt = 0, rushes = 0;
+        bool relaxing = false, heldBlock = false, heardMusic = false;
+        MonitorGame lastGame = null;
+        bool replayAsked = false, replayPlayed = false, replayBack = false;
 
         while (d.Now != CampaignDirector.Phase.Ending)
         {
@@ -90,12 +162,19 @@ public class RoundTest
                 Time.timeScale = slow;
                 while (hs && hs.Holding) yield return null;   // 每次握手只量一次
             }
-            // 使用者嫌一直響的背景音太吵：循環播放的聲音只能有主管靠近時的腳步聲和心跳，還有下雨天的雨聲
+            // 使用者嫌一直響的背景音太吵：循環播放的聲音只能有主管靠近時的腳步聲和心跳，還有下雨天的雨聲；BGM 只能在關卡進行中（結束後 3 秒內淡掉）
+            if (d.Errand != null || d.CurrentGame != null && d.CurrentGame.Running) musicUntil = Time.time + 3;
             if (life.AtWindow && snapped.Add("rain")) { yield return new WaitForSecondsRealtime(0.5f); Assert.IsTrue(life.Raining, "沒下雨卻看窗外"); Snap("campaign_rain" + policy); }
             bool wet = life.Raining;   // 拍完照才判斷：拍照會等，等的時候遊戲時間在走
             if (wet) dryAt = Time.time + 2;   // 雨停後雨聲要在 2 秒內淡掉
             foreach (AudioSource au in Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
-                Assert.IsFalse(au.isPlaying && au.loop && au.volume > 0 && au.clip.name != "BossSteps" && au.clip.name != "Heartbeat" && !(au.clip.name == "Rain" && Time.time < dryAt), "有一直響的背景音：" + (au.clip ? au.clip.name : ""));
+            {
+                Assert.IsFalse(au.isPlaying && au.loop && au.volume > 0 && au.clip.name != "BossSteps" && au.clip.name != "Heartbeat" && !(au.clip.name == "Rain" && Time.time < dryAt) && !(au.clip.name == "Bgm" && Time.time < musicUntil), "有一直響的背景音：" + (au.clip ? au.clip.name : ""));
+                if (au.clip && au.clip.name == "Bgm" && au.isPlaying && au.volume > 0.1f) heardMusic = true;
+            }
+            maxStress = Mathf.Max(maxStress, d.Stress);
+            // 主管巡視：每一關數一次走了幾趟
+            if (d.CurrentGame != lastGame) { if (lastGame != null) mostWalks = Mathf.Max(mostWalks, life.Walks - walksAt); walksAt = life.Walks; lastGame = d.CurrentGame; }
             MonitorGame g = d.CurrentGame;
             if (g != null && g.Running)
             {
@@ -107,9 +186,31 @@ public class RoundTest
                     if (snapped.Add("headcheck")) HeadDoesNotCoverMonitor();
                 }
                 bool distract = policy == 0 && (d.CanSlack || d.Replying) && (d.Memes == 0 || d.Caught == 0 || d.Answered == 0);   // 玩慢一點，等訊息和主管來
+                if (g.Rush > 1) rushes++;
+                // 一封信只能蓋一次章（2026-12-21 試玩：判對卻被判錯，是同一封信被蓋了兩次）
+                if (g is PrinterGame pg) Assert.IsTrue(pg.NoteClear, "印表機蓋到維修小抄");
+                if (g is InspectGame ig) Assert.LessOrEqual(ig.Stamps, ig.Mails, "同一封信被蓋了兩次章");
+                // 方塊：按住「▶」不放，檔案要一路移到右邊（不是只動一格）
+                if (g is BlockGame bg && !heldBlock && g.TimeLeft > 10)
+                {
+                    heldBlock = true;
+                    UnityEngine.UI.Button right = ButtonWith("▶");
+                    int x0 = bg.PieceX;
+                    var ev = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
+                    UnityEngine.EventSystems.ExecuteEvents.Execute(right.gameObject, ev, UnityEngine.EventSystems.ExecuteEvents.pointerDownHandler);
+                    float slow = Time.timeScale; Time.timeScale = 1;
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    UnityEngine.EventSystems.ExecuteEvents.Execute(right.gameObject, ev, UnityEngine.EventSystems.ExecuteEvents.pointerUpHandler);
+                    Time.timeScale = slow;
+                    Debug.Log($"[Campaign] 方塊按住 ▶ 0.6 秒：從 x={x0} 移到 x={bg.PieceX}");
+                    Assert.GreaterOrEqual(bg.PieceX - x0, 2, "按住按鈕沒有連續移動");
+                }
                 if (policy == 0)
                 {
-                    d.AutoSlack = d.Memes == 0 || d.Caught == 0;
+                    // 像真人：壓力快滿就摸魚，降下來再回去做
+                    if (d.Stress > 0.8f) relaxing = true;
+                    if (d.Stress < 0.25f || !d.CanSlack) relaxing = false;
+                    d.AutoSlack = d.Memes == 0 || d.Caught == 0 || relaxing;
                     if (d.Asking && snapped.Add("ask")) { yield return null; Snap("campaign_ask"); }
                     d.AnswerAsk();
                     if (d.Replying && snapped.Add("reply")) { yield return new WaitForSecondsRealtime(0.2f); Snap("campaign_reply"); }
@@ -128,6 +229,34 @@ public class RoundTest
                 yield return null;
                 continue;
             }
+            // 走動關卡：拍飲料、零食進行中的畫面；兩關都要真的做完
+            if (d.Errand != null)
+            {
+                string kind = d.Errand;
+                // 手拿杯子：手要抬起來、杯子要黏在手掌上
+                if (d.player.TryGetComponent(out CarryCups carry) && carry.cups.Count > 0 && carry.Weight >= 1)
+                {
+                    Animator an = d.player;
+                    for (int i = 0; i < carry.cups.Count && i < 2; i++)
+                    {
+                        Transform hand = an.GetBoneTransform(i == 0 ? HumanBodyBones.RightHand : HumanBodyBones.LeftHand);
+                        worstCupGap = Mathf.Max(worstCupGap, Vector3.Distance(hand.position, carry.cups[i].position));
+                        Assert.Greater(hand.position.y, an.GetBoneTransform(HumanBodyBones.Hips).position.y + 0.1f, "拿杯子的手沒有抬起來");
+                    }
+                    cupChecks++;
+                    if (policy == 0 && carry.cups.Count == 2 && snapped.Add("cups")) { yield return new WaitForSecondsRealtime(0.3f); Snap("feedback_cups"); }
+                }
+                erranded[kind] = Mathf.Max(erranded.TryGetValue(kind, out int best) ? best : 0, d.ErrandDone);
+                if (policy == 0 && d.ErrandDone >= 1 && snapped.Add(kind)) { yield return new WaitForSecondsRealtime(0.3f); if (d.Errand != null) Snap("campaign_" + kind); }
+            }
+            if (policy == 0 && d.Slacking && !g && snapped.Add("practice")) { yield return new WaitForSecondsRealtime(0.1f); Snap("campaign_practice"); }
+            // 地圖上點玩過的關卡重玩：要真的玩一次，再回到地圖（2026-12-21 試玩：要能回去玩、自己選關）
+            if (replayAsked && !replayBack)
+            {
+                if (d.CurrentGame != null || d.Errand != null) replayPlayed = true;
+                if (replayPlayed && d.Now == CampaignDirector.Phase.Map) replayBack = true;
+            }
+            if (policy == 0 && !replayAsked && d.WaitingContinue && d.ReplayFromMap("1-1")) { replayAsked = true; Debug.Log("[Campaign] 從地圖重玩 1-1"); yield return null; continue; }
             if (d.WaitingChoice)
             {
                 yield return new WaitForSecondsRealtime(0.3f);
@@ -140,12 +269,30 @@ public class RoundTest
             {
                 yield return new WaitForSecondsRealtime(0.25f);
                 if (policy == 0 && d.Now == CampaignDirector.Phase.Map && snapped.Add("map")) Snap("campaign_map");
-                if (policy == 0 && d.Now == CampaignDirector.Phase.Map && System.Array.Exists(GameObject.Find("Map").GetComponentsInChildren<UnityEngine.UI.Text>(), t => t.text.StartsWith("3-6")) && snapped.Add("mapfri")) Snap("campaign_mapfri");   // 上班的地圖一次列三天，週五最多關，看格子擠不擠
+                if (policy == 0 && d.Now == CampaignDirector.Phase.Map && System.Array.Exists(GameObject.Find("Map").GetComponentsInChildren<UnityEngine.UI.Text>(), t => t.text.Contains("週五魔王關")) && snapped.Add("mapfri")) Snap("campaign_mapfri");   // 上班的地圖一次列三天，週五最多關，看格子擠不擠
                 if (policy == 0 && d.Now == CampaignDirector.Phase.Talk && snapped.Add("talk")) { yield return new WaitForSecondsRealtime(0.5f); Snap("campaign_talk"); }
                 if (policy == 0 && GameObject.Find("Chat") && snapped.Add("chat")) { yield return new WaitForSecondsRealtime(2.5f); Snap("campaign_chat"); }
                 if (policy == 0 && GameObject.Find("Walk Hint Back") && GameObject.Find("Two Shot") && snapped.Add("meet")) { yield return new WaitForSecondsRealtime(1f); Snap("campaign_meet"); }
                 if (d.Now == CampaignDirector.Phase.Talk) { yield return new WaitForSecondsRealtime(0.3f); FaceAboveSubtitle(d); }
                 if (policy == 0 && d.Gagging && snapped.Add("gag")) { yield return new WaitForSecondsRealtime(0.3f); Snap("campaign_gag"); }
+                if (policy == 0 && GameObject.Find("Controls") && snapped.Add("controls")) Snap("campaign_controls");
+                if (policy == 0 && GameObject.Find("Ready Frame"))
+                {
+                    Snap("campaign_howto" + ++cards);
+                    UnityEngine.UI.Button trial = ButtonWith("先試玩（不計分）");   // 每種小遊戲都試玩一下再退出，不能弄壞後面正式的那一局
+                    if (trial)
+                    {
+                        trial.onClick.Invoke();
+                        yield return new WaitForSecondsRealtime(0.4f);
+                        UnityEngine.UI.Button stop = ButtonWith("結束試玩");
+                        Assert.IsNotNull(stop, "試玩沒有開始");
+                        if (snapped.Add("trial")) Snap("campaign_trial");
+                        stop.onClick.Invoke();
+                        yield return new WaitForSecondsRealtime(0.4f);
+                        Assert.IsNotNull(GameObject.Find("Ready Frame"), "試玩完沒有回到說明");
+                        trials++;
+                    }
+                }
                 if (d.Now == CampaignDirector.Phase.Game) games++;
                 d.Continue();
             }
@@ -160,17 +307,33 @@ public class RoundTest
             yield return new WaitForSecondsRealtime(0.5f);
             Assert.IsNotNull(GameObject.Find("Report"), "結局後要有成績單");
             Snap("campaign_report" + policy);
+            d.Continue();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Assert.IsNotNull(GameObject.Find("Gallery"), "成績單後要有結局收集");
+            Snap("campaign_gallery" + policy);
         }
-        Debug.Log($"[Campaign] policy {policy}：★ {d.TotalStars} / {d.MaxStars}、主管信任 {d.Trust}、選了 {picks} 次 → {d.Ending}");
+        Debug.Log($"[Campaign] policy {policy}：★ {d.TotalStars} / {d.MaxStars}、主管信任 {d.Trust}、選了 {picks} 次 → {d.Ending}｜{string.Join(" ", d.Stars)}");
+        Assert.AreNotEqual(0, PlayerPrefs.GetInt(CampaignDirector.EndingsKey), "解到的結局沒有存起來");
         if (d.Ending == "結局：面試沒過") { Assert.AreEqual(1, policy, "玩得好卻沒通過面試"); yield return new ExitPlayMode(); yield break; }
         foreach (Transform t in new[] { d.seat, d.monitorArea, d.gameCam.transform, d.deskCam.transform }) Assert.Less(t.position.x, 0f, t.name + " 面試完沒有搬回辦公室");
         Assert.IsTrue(snapped.Contains("rain"), "週五下大雨，早上應該先看窗外");
+        Assert.IsTrue(erranded.TryGetValue("drinks", out int cups) && cups == 4, "飲料小弟沒有把 4 杯都送到");
+        Assert.IsTrue(erranded.TryGetValue("snacks", out int bags) && bags == 5, "零食大作戰沒有拿到 5 包");
+        if (policy == 0) Assert.Greater(trials, 5, "大部分小遊戲都要可以先試玩");
         Assert.Greater(shakes, 0, "認識同事時應該要握手");
         Assert.Less(worstPalmGap, 0.14f, "兩人的手沒有握在一起");
-        Assert.GreaterOrEqual(picks, d.MaxStars / 3 + 5, "每關前和每天下班都要有選擇");   // MaxStars / 3 ＝ 關數
+        Assert.GreaterOrEqual(picks, d.MaxStars / 3 + 5, "每關前和每天下班都要有選擇");   // MaxStars / 3 ＝ 關數（25 關版或 Demo 版）
         Assert.IsEmpty(faceProblems, "臉被字幕列擋住或超出畫面：\n" + string.Join("\n", faceProblems));
         Assert.Greater(faceChecks, d.MaxStars / 3, "臉和字幕列的檢查應該做很多次");
         Debug.Log($"[Campaign] 摸魚 {d.Memes}、被抓 {d.Caught}、回覆 {d.Answered}、已讀不回 {d.Ignored}");
+        Debug.Log($"[Campaign] 杯子檢查 {cupChecks} 次、杯子離手最遠 {worstCupGap:0.000}；最高壓力 {maxStress:0.00}、爆表 {rushes} 格；一關最多巡 {mostWalks} 趟、總共 {life.Walks} 趟；BGM {heardMusic}");
+        Assert.Greater(cupChecks, 0, "飲料關沒有拿著杯子走");
+        Assert.Less(worstCupGap, 0.15f, "杯子沒有在手上");
+        Assert.IsTrue(heldBlock, "沒有測到方塊按住");
+        if (policy == 0) Assert.IsTrue(replayBack, "從地圖點玩過的關卡，沒有重玩或沒有回到地圖");
+        Assert.IsTrue(heardMusic, "挑戰關卡沒有 BGM");
+        Assert.GreaterOrEqual(mostWalks, 2, "主管一關只巡一趟，不夠緊張");
+        if (policy == 1) { Assert.GreaterOrEqual(maxStress, 1f, "完全不摸魚，壓力卻沒爆表"); Assert.Greater(rushes, 0, "壓力爆表時遊戲沒有變快"); }
         if (policy == 0) { Assert.Greater(d.Memes, 0, "沒摸到魚"); Assert.Greater(d.Caught, 0, "一直摸魚卻沒被主管抓到"); Assert.Greater(d.Answered, 0, "沒有訊息可以回"); }
         else Assert.Greater(d.Ignored, 0, "不理訊息應該算已讀不回");
         if (policy == 0) Assert.GreaterOrEqual(d.TotalStars, d.MaxStars * 2 / 3, "玩得好卻拿不到星星，難度可能太高");
@@ -297,7 +460,7 @@ public class RoundTest
     public void LevelsJsonIsConsistent()
     {
         var data = JsonUtility.FromJson<CampaignDirector.Data>(Resources.Load<TextAsset>("levels").text);
-        var gamesKeys = new HashSet<string> { "bug", "diff", "load", "deploy", "triage", "phish", "backup", "password", "plan", "bisect", "firewall", "checklist", "jargon", "restart", "route", "finale",
+        var gamesKeys = new HashSet<string> { "bug", "diff", "load", "deploy", "triage", "phish", "backup", "password", "plan", "bisect", "firewall", "checklist", "jargon", "restart", "route", "finale", "drinks", "snacks",
             "robot", "variable", "binary", "array", "loop", "queue", "stack", "bubble", "tree", "cipher" };
         var speakers = new HashSet<string> { "boss", "lewis", "suzie", "martha" };
         int levels = 0;
@@ -313,9 +476,10 @@ public class RoundTest
                 Assert.Greater(lv.seconds, 0, lv.id + " 沒有時間");
             }
         }
-        Assert.AreEqual(9, levels, "應該有 9 關");
+        bool demo = levels < 26;   // Demo 版（tools/make_demo.py）：面試 1 ＋ 上班 8
+        Assert.AreEqual(demo ? 11 : 28, levels, demo ? "Demo 應該有 11 關" : "應該有 28 關（面試 10 ＋ 上班 18）");
         Assert.IsTrue(data.days[0].interview, "第一章應該是面試");
-        Assert.AreEqual(1, data.days[0].levels.Length, "面試題數不對");
+        Assert.AreEqual(demo ? 1 : 10, data.days[0].levels.Length, "面試題數不對");
         // 越後面越難：難度不能往下掉
         int last = -1;
         foreach (var day in data.days) foreach (var lv in day.levels) { Assert.GreaterOrEqual(lv.diff, last, lv.id + " 比前一關簡單"); last = lv.diff; }

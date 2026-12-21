@@ -115,9 +115,49 @@ public static class OfficeBuilder
         Zone("PM", "PM 的座位（右下角）", new Vector3(7, 1, -5.6f), new Vector3(2.4f, 2, 1.4f), marker);
 
         // 茶水間：左上角
-        Box("Pantry Counter", new Vector3(-8, 0.45f, 6.4f), new Vector3(3.4f, 0.9f, 0.8f), wood);
-        Box("Coffee Machine", new Vector3(-8.8f, 1.15f, 6.4f), new Vector3(0.45f, 0.5f, 0.4f), dark);
-        Box("Fridge", new Vector3(-6, 0.9f, 6.4f), new Vector3(0.9f, 1.8f, 0.8f), board);
+        // （2026-12-21 試玩：原本只有一塊木頭和兩個方塊太粗糙）下櫃有門和把手、石材檯面、牆上磁磚和吊櫃、咖啡機、飲水機、水槽、杯子、冰箱
+        Material stone = Mat("Office_Counter", Hex("#d9d6cf"), 0.7f);
+        Material tile = Mat("Office_Tile", Hex("#e9eef0"), 0.8f);
+        Material steel = Mat("Office_Steel", Hex("#b9bec4"), 0.85f);
+        Material cabinet = Mat("Office_Cabinet", Hex("#f3f1ec"), 0.45f);
+        Material water = Mat("Office_Water", new Color(0.45f, 0.7f, 0.95f, 0.45f), 0.95f, default, true);
+        Material red = Mat("Office_Red", Hex("#c0392b"), 0.5f), blue = Mat("Office_Blue", Hex("#2e86de"), 0.5f), led = Mat("Office_Led", Hex("#7dff9a"), 0.5f, Hex("#7dff9a") * 2.5f);
+        Box("Pantry Cabinets", new Vector3(-8, 0.43f, 6.48f), new Vector3(3.4f, 0.86f, 0.64f), cabinet);
+        Box("Pantry Kick", new Vector3(-8, 0.05f, 6.15f), new Vector3(3.4f, 0.1f, 0.02f), dark);
+        for (int i = 0; i < 5; i++)
+        {
+            float x = -9.7f + 0.34f + i * 0.68f;
+            Box("Cabinet Door", new Vector3(x, 0.48f, 6.155f), new Vector3(0.64f, 0.7f, 0.02f), cabinet);
+            Box("Cabinet Handle", new Vector3(x + (i % 2 == 0 ? 0.24f : -0.24f), 0.66f, 6.135f), new Vector3(0.02f, 0.16f, 0.02f), steel);
+        }
+        Box("Pantry Counter", new Vector3(-8, 0.885f, 6.45f), new Vector3(3.46f, 0.05f, 0.74f), stone);
+        Box("Backsplash", new Vector3(-8, 1.2f, 6.875f), new Vector3(3.4f, 0.6f, 0.03f), tile);
+        Box("Upper Cabinets", new Vector3(-8, 1.95f, 6.7f), new Vector3(3.4f, 0.7f, 0.36f), cabinet);
+        for (int i = 0; i < 4; i++) Box("Upper Handle", new Vector3(-9.7f + 0.425f + i * 0.85f + (i % 2 == 0 ? 0.34f : -0.34f), 1.7f, 6.51f), new Vector3(0.02f, 0.12f, 0.02f), steel);
+        // 咖啡機：機身、上蓋、出水口、滴水盤、一顆綠燈
+        Box("Coffee Machine", new Vector3(-9.2f, 1.17f, 6.55f), new Vector3(0.4f, 0.52f, 0.4f), dark);
+        Box("Coffee Spout", new Vector3(-9.2f, 1.2f, 6.33f), new Vector3(0.12f, 0.06f, 0.08f), steel);
+        Box("Coffee Tray", new Vector3(-9.2f, 0.925f, 6.34f), new Vector3(0.3f, 0.02f, 0.14f), steel);
+        Box("Coffee Led", new Vector3(-9.08f, 1.35f, 6.345f), new Vector3(0.03f, 0.03f, 0.01f), led);
+        Furniture.Mug(new Vector3(-9.2f, 0.935f, 6.33f), trim);
+        // 水槽和水龍頭
+        Box("Sink", new Vector3(-8.2f, 0.9f, 6.45f), new Vector3(0.55f, 0.02f, 0.4f), steel);
+        Box("Faucet", new Vector3(-8.2f, 1.06f, 6.72f), new Vector3(0.03f, 0.3f, 0.03f), steel);
+        Box("Faucet Neck", new Vector3(-8.2f, 1.2f, 6.62f), new Vector3(0.03f, 0.03f, 0.2f), steel);
+        // 一排杯子和飲料（顏色對應菜單）
+        for (int i = 0; i < 4; i++) Furniture.Mug(new Vector3(-7.55f + i * 0.13f, 0.91f, 6.55f), trim);
+        Prim(PrimitiveType.Cylinder, "Cola", new Vector3(-6.95f, 0.99f, 6.5f), new Vector3(0.07f, 0.08f, 0.07f), red).isStatic = true;
+        Prim(PrimitiveType.Cylinder, "Energy Drink", new Vector3(-6.82f, 0.99f, 6.5f), new Vector3(0.07f, 0.08f, 0.07f), blue).isStatic = true;
+        // 飲水機：放在冰箱旁的地上，上面倒插一桶水
+        Box("Water Cooler", new Vector3(-10f + 0.25f, 0.55f, 5.75f), new Vector3(0.34f, 1.1f, 0.34f), cabinet);
+        Box("Cooler Taps", new Vector3(-9.57f, 0.85f, 5.75f), new Vector3(0.03f, 0.05f, 0.16f), blue);
+        Prim(PrimitiveType.Cylinder, "Water Bottle", new Vector3(-9.75f, 1.3f, 5.75f), new Vector3(0.28f, 0.2f, 0.28f), water).isStatic = true;
+        // 冰箱：門分上下兩扇、直的把手
+        Box("Fridge", new Vector3(-5.85f, 0.9f, 6.5f), new Vector3(0.8f, 1.8f, 0.7f), steel);
+        Box("Fridge Seam", new Vector3(-5.85f, 1.25f, 6.145f), new Vector3(0.8f, 0.015f, 0.01f), dark);
+        Box("Fridge Handle", new Vector3(-6.18f, 1.5f, 6.13f), new Vector3(0.03f, 0.35f, 0.03f), dark);
+        Box("Fridge Handle", new Vector3(-6.18f, 0.85f, 6.13f), new Vector3(0.03f, 0.45f, 0.03f), dark);
+        Box("Pantry Sign", new Vector3(-8, 2.45f, 6.88f), new Vector3(1.1f, 0.22f, 0.02f), accent);
         Zone("Pantry", "茶水間（左上角）", new Vector3(-7.5f, 1, 5.2f), new Vector3(3, 2, 1.6f), marker);
 
         // 機房：右側牆邊三座機櫃（會閃的綠燈），週三跳電時要跑過來
@@ -328,13 +368,16 @@ public static class OfficeBuilder
         skin.EnableKeyword("_EMISSION");
         // 原圖的黑 T 恤、黑頭髮是純黑，打再多光都是一團黑影 → 把最暗的部分提亮一點、帶一點藍，衣服皺摺和髮型才看得出來
         const string basePng = "Assets/Course/Character/Player_BaseColor.png", lifted = "Assets/Course/Character/Player_Lifted.png";
-        if (!System.IO.File.Exists(lifted))
+        // 皮膚：AI 生成的貼圖把陰影烤進去了，手腳背面一條條橘色、咖啡色（2026-12-21 試玩：手腳不是皮膚色）→ 膚色的像素統一成同一種膚色，只留一點點明暗
         {
             var tex = new Texture2D(2, 2);
             tex.LoadImage(System.IO.File.ReadAllBytes(basePng));
             Color[] px = tex.GetPixels();
+            Color tone = new Color32(0xf2, 0xd2, 0xb0, 255);
             for (int i = 0; i < px.Length; i++)
             {
+                Color.RGBToHSV(px[i], out float h, out float sat, out float v);
+                if (h > 0.02f && h < 0.17f && sat > 0.1f && v > 0.3f) px[i] = tone * Mathf.Lerp(0.88f, 1f, Mathf.InverseLerp(0.3f, 1f, v));
                 float k = 1 - Mathf.Clamp01(px[i].maxColorComponent / 0.3f);
                 px[i] += new Color(0.15f, 0.165f, 0.2f, 0) * k;
             }
@@ -344,7 +387,7 @@ public static class OfficeBuilder
         }
         skin.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(lifted));
         skin.SetTexture("_EmissionMap", skin.GetTexture("_BaseMap"));
-        skin.SetColor("_EmissionColor", Hex("#3a3a3a"));
+        skin.SetColor("_EmissionColor", Hex("#4a4a4a"));   // 背光那一面也不要整片黑
         skin.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         EditorUtility.SetDirty(skin);
     }

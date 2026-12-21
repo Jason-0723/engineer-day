@@ -4,14 +4,16 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // 上班第一天：站起來，自己走過去跟同事打招呼
-// 跟 JohnLemon 一樣：WASD／方向鍵走路、鏡頭跟在你後上方；走到同事旁邊聊天時，換成從兩人側邊拍的鏡頭
+// 跟 JohnLemon 一樣：WASD／方向鍵走路、鏡頭跟在你後上方（滑鼠右鍵拖曳或 Q／E 可以轉）；地板有箭頭帶路（畫在 CampaignDirector.Guide.cs）；走到同事旁邊聊天時，換成從兩人側邊拍的鏡頭
 public partial class CampaignDirector
 {
     public bool AutoWalk;   // 自動試玩：直接站到下一位同事旁邊
     public float AutoWalkSeconds;   // 模擬真人：先朝同事走這麼久，還沒到才瞬移（0 ＝ 立刻瞬移）
     Vector3? autoGoal;
     bool walking, wasMoving;
-    const float WalkSpeed = 2f, MeetRange = 1.5f;
+    const float WalkSpeed = 2.4f, MeetRange = 1.5f;
+    float walkYaw;   // 走路鏡頭繞著你轉了幾度
+    float camYaw;    // 鏡頭現在的角度：慢慢追上 walkYaw
     static readonly Vector3 WalkCamOffset = new Vector3(0, 2.6f, -3.2f);
     Vector3 StandSpot => seat.position + seat.rotation * new Vector3(0, 0, -0.7f);
 
@@ -38,9 +40,16 @@ public partial class CampaignDirector
         RectTransform back = Ui.Rect("Walk Hint Back", hud.transform.parent, new Color(0, 0, 0, 0.6f), new Vector2(0.5f, 1), new Vector2(0, -16), new Vector2(760, 56));
         back.GetComponent<UnityEngine.UI.Image>().raycastTarget = false;
         back.SetSiblingIndex(hud.transform.GetSiblingIndex());
+        // 先讓玩家試一次轉視角，會了才開始找人
+        while (!AutoWalk && Mathf.Abs(walkYaw) < 20)
+        {
+            hud.text = "先試試看：按住滑鼠右鍵左右拖，或按 Q／E 轉視角";
+            WalkStep(cc);
+            yield return null;
+        }
         while (order.Count > 0)
         {
-            hud.text = $"用 WASD 或方向鍵走過去，跟同事打招呼（還有 {order.Count} 位）";
+            hud.text = $"WASD 走路、Q／E 轉視角，跟著地上的箭頭去打招呼（還有 {order.Count} 位）";
             Animator near = null;
             float t0 = Time.time;
             autoGoal = order[0].transform.position + new Vector3(0.9f, 0, -0.3f);
@@ -52,6 +61,7 @@ public partial class CampaignDirector
                 yield return null;
             }
             Halt(cc);
+            HideGuide();
             // 同事站起來握手，兩人面對面站著聊（參考握手照片）；聊完坐回去
             RuntimeAnimatorController seatCtrl = near.runtimeAnimatorController;
             Vector3 seatPos = near.transform.position;
@@ -87,6 +97,7 @@ public partial class CampaignDirector
         }
         Halt(cc);
         autoGoal = null;
+        HideGuide();
         hud.gameObject.SetActive(false);
         Destroy(back.gameObject);
         walking = false;
@@ -126,7 +137,8 @@ public partial class CampaignDirector
         player.transform.rotation = seat.rotation * Quaternion.Euler(0, 180, 0);   // 轉身面向走道
         player.CrossFadeInFixedTime("Idle", 0.2f);
         wasMoving = false;
-        walkCam.transform.position = player.transform.position + WalkCamOffset;
+        walkYaw = camYaw = 0;
+        walkCam.transform.position = WalkCamSpot();
         walkCam.transform.LookAt(player.transform.position + Vector3.up);
         Cut(walkCam, null);
         return cc;
@@ -139,25 +151,39 @@ public partial class CampaignDirector
         cc.enabled = true;
     }
 
+    // 鏡頭位置：在你後上方，繞著你轉 walkYaw 度；夾在教室裡面，貼著牆轉也不會跑到牆外
+    Vector3 WalkCamSpot()
+    {
+        Vector3 p = player.transform.position + Quaternion.Euler(0, camYaw, 0) * WalkCamOffset;
+        return new Vector3(Mathf.Clamp(p.x, -9.6f, 9.6f), p.y, Mathf.Clamp(p.z, -6.6f, 6.6f));
+    }
+
     void WalkStep(CharacterController cc)
     {
+        Guide();
         Vector3 dir = Vector3.zero;
+        Mouse m = Mouse.current;
+        if (m != null && m.rightButton.isPressed) walkYaw += m.delta.ReadValue().x * 0.25f;
         Keyboard k = Keyboard.current;
         if (k != null && !AutoWalk)
         {
+            if (k.qKey.isPressed) walkYaw -= 110 * Time.deltaTime;
+            if (k.eKey.isPressed) walkYaw += 110 * Time.deltaTime;
             if (k.wKey.isPressed || k.upArrowKey.isPressed) dir.z += 1;
             if (k.sKey.isPressed || k.downArrowKey.isPressed) dir.z -= 1;
             if (k.dKey.isPressed || k.rightArrowKey.isPressed) dir.x += 1;
             if (k.aKey.isPressed || k.leftArrowKey.isPressed) dir.x -= 1;
         }
-        if (AutoWalk && autoGoal is Vector3 goal0) dir = Flat(goal0 - player.transform.position).normalized;
+        dir = Quaternion.Euler(0, walkYaw, 0) * dir;   // 「往前」是鏡頭看出去的方向
+        if (AutoWalk && autoGoal != null) dir = Flat(NextCorner() - player.transform.position).normalized;
         dir = Vector3.ClampMagnitude(dir, 1);
         cc.SimpleMove(dir * WalkSpeed);
         bool moving = dir.sqrMagnitude > 0.01f;
         if (moving) player.transform.rotation = Quaternion.Slerp(player.transform.rotation, Quaternion.LookRotation(dir), 12 * Time.deltaTime);
         if (moving != wasMoving) { player.CrossFadeInFixedTime(moving ? "Walk" : "Idle", 0.15f); wasMoving = moving; }
-        Vector3 goal = player.transform.position + WalkCamOffset;
-        walkCam.transform.position = Vector3.Lerp(walkCam.transform.position, goal, 1 - Mathf.Exp(-6 * Time.deltaTime));
+        // 平滑的是「角度」：Q/E 和右鍵拖都是繞著你轉，距離不變（2026-12-21 試玩：Q/E 沒有以自己為圓心）
+        camYaw = Mathf.LerpAngle(camYaw, walkYaw, 1 - Mathf.Exp(-10 * Time.deltaTime));
+        walkCam.transform.position = WalkCamSpot();
         walkCam.transform.LookAt(player.transform.position + Vector3.up);
     }
 

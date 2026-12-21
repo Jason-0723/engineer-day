@@ -19,7 +19,7 @@ public class QueueGame : MonitorGame
         waiting.Clear();
         nextNo = 1; served = mistakes = 0;
         need = 10 + difficulty * 2;
-        nextSpawn = Time.time;
+        nextSpawn = Now;
         Label("點號碼牌最小的客人：最早來的要先服務", 22, Ink, new Vector2(0, 175), new Vector2(880, 34));
         hint = Label("", 20, Red, new Vector2(0, -165), new Vector2(880, 28));
         for (int i = 0; i < 3; i++) Spawn();
@@ -38,9 +38,9 @@ public class QueueGame : MonitorGame
 
     protected override void Tick()
     {
-        if (Time.time >= nextSpawn && nextNo <= need && waiting.Count < 7)
+        if (Now >= nextSpawn && nextNo <= need && waiting.Count < 7)
         {
-            nextSpawn = Time.time + Mathf.Max(0.6f, 1.4f - difficulty * 0.2f);
+            nextSpawn = Now + Mathf.Max(0.6f, 1.4f - difficulty * 0.2f);
             Spawn();
         }
     }

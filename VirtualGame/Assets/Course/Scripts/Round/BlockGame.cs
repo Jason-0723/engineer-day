@@ -1,18 +1,20 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // 落下方塊（搶救備份）：硬碟快壞了，檔案一塊塊掉進備份磁碟；把一整排塞滿，那一排就「備份完成」消掉
-// 方塊是 1～3 格的小檔案，顏色代表檔案類型（文件藍、照片綠、影片紅、程式黃）
+// 方塊是 1～4 格的檔案（4 格的就是俄羅斯方塊那幾種），顏色代表檔案類型（文件藍、照片綠、影片紅、程式黃）
+// 按住方向鍵或按鈕會連續移動／轉動（2026-12-21 試玩：一下一下點太慢，也太簡單）；每備份一排，掉落就快一點
 public class BlockGame : MonitorGame
 {
     public override string Title => "硬碟搶救隊";
     public override string HowTo => "資料庫主機快壞了！檔案一塊一塊掉進備份磁碟。\n移動、轉動檔案，把一整排塞滿，那一排就「備份完成」。\n疊到頂就爆了，小心！";
-    public override string Controls => "← →　移動　　↑　轉動\n↓　加速　　空白鍵　直接放下\n（也可以用滑鼠點右邊的按鈕）";
+    public override string Controls => "← →　移動　　↑　轉動（按住會連續動）\n↓　加速　　空白鍵　直接放下\n（也可以按住右邊的按鈕）";
 
-    const int W = 8, H = 8;
-    const float Cell = 44;
+    const int W = 8, H = 10;
+    const float Cell = 38;
     static readonly Vector2 Origin = new Vector2(-150 - (W - 1) * Cell / 2, -(H - 1) * Cell / 2);
     static readonly Color[] Kinds = { new Color32(0x2f, 0x7f, 0xd6, 255), new Color32(0x2f, 0xae, 0x66, 255), new Color32(0xe2, 0x45, 0x3c, 255), new Color32(0xf2, 0xb3, 0x3d, 255) };
     static readonly string[] KindNames = { "DOC", "JPG", "MP4", ".CS" };
@@ -22,23 +24,32 @@ public class BlockGame : MonitorGame
         new[] { new Vector2Int(0, 0), new Vector2Int(1, 0) },
         new[] { new Vector2Int(-1, 0), new Vector2Int(0, 0), new Vector2Int(1, 0) },
         new[] { new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(0, 1) },
+        new[] { new Vector2Int(-1, 0), new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(2, 0) },   // I
+        new[] { new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(0, 1), new Vector2Int(1, 1) },    // O
+        new[] { new Vector2Int(-1, 0), new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(0, 1) },   // T
+        new[] { new Vector2Int(-1, 0), new Vector2Int(0, 0), new Vector2Int(1, 0), new Vector2Int(1, 1) },   // L
+        new[] { new Vector2Int(-1, 0), new Vector2Int(0, 0), new Vector2Int(0, 1), new Vector2Int(1, 1) },   // S
     };
+    const float RepeatDelay = 0.18f, RepeatEvery = 0.06f, RotateEvery = 0.22f;   // 按住多久開始連發、連發多快
 
     readonly int[,] grid = new int[W, H];
     readonly Image[,] tiles = new Image[W, H];
     readonly Text[,] tags = new Text[W, H];
     Vector2Int[] piece, nextPiece;
     Vector2Int pos;
+    public int PieceX => pos.x;   // 給測試：按住按鈕會不會連續移動
     int kind, nextKind, rows, need;
     float nextFall, fallEvery;
     Text nextText, flash;
     float flashUntil;
+    int padDir, lastDir; bool padRot, lastRot; float moveAt, rotAt;   // 按鈕按住的狀態、上一格的輸入、下一次連發的時間
 
     protected override void Setup()
     {
-        need = 3 + difficulty / 2;
+        need = 5 + difficulty / 2;
         rows = 0;
-        fallEvery = Mathf.Max(0.3f, 0.65f - difficulty * 0.05f);
+        fallEvery = Mathf.Max(0.5f, 1.0f - difficulty * 0.05f);   // 一開始慢，每放下一塊就快一點（由慢到快）
+        padDir = lastDir = 0; padRot = lastRot = false;
         Box(new Color(0.15f, 0.15f, 0.18f), Vector2.zero, new Vector2(900, 400)).GetComponent<Image>().raycastTarget = false;
         Box(new Color(0.05f, 0.05f, 0.07f), new Vector2(-150, 0), new Vector2(W * Cell + 8, H * Cell + 8)).GetComponent<Image>().raycastTarget = false;
         for (int x = 0; x < W; x++)
@@ -53,9 +64,9 @@ public class BlockGame : MonitorGame
             }
         Label("下一個檔案", 20, Color.white, new Vector2(200, 150), new Vector2(200, 30));
         nextText = Label("", 22, Color.white, new Vector2(200, 105), new Vector2(200, 40));
-        Btn("◀", Blue, Color.white, new Vector2(140, -30), new Vector2(70, 56), () => Move(-1));
-        Btn("轉", Blue, Color.white, new Vector2(220, -30), new Vector2(70, 56), Rotate);
-        Btn("▶", Blue, Color.white, new Vector2(300, -30), new Vector2(70, 56), () => Move(1));
+        Hold(Btn("◀", Blue, Color.white, new Vector2(140, -30), new Vector2(70, 56), () => { }), -1, false);
+        Hold(Btn("轉", Blue, Color.white, new Vector2(220, -30), new Vector2(70, 56), () => { }), 0, true);
+        Hold(Btn("▶", Blue, Color.white, new Vector2(300, -30), new Vector2(70, 56), () => { }), 1, false);
         Btn("放下", Orange, Color.white, new Vector2(220, -100), new Vector2(230, 56), Drop);
         flash = Label("", 26, Gold, new Vector2(220, 40), new Vector2(300, 40));
         nextKind = Random.Range(0, Kinds.Length);
@@ -73,7 +84,8 @@ public class BlockGame : MonitorGame
         nextText.text = $"{KindNames[nextKind]} × {nextPiece.Length} 格";
         nextText.color = Kinds[nextKind];
         pos = new Vector2Int(W / 2 - 1, H - 2);
-        nextFall = Time.time + fallEvery;
+        fallEvery = Mathf.Max(0.18f, fallEvery * 0.96f);   // 每一塊都比上一塊快一點
+        nextFall = Now + fallEvery;
         if (!Fits(piece, pos)) End(true);
     }
 
@@ -133,8 +145,9 @@ public class BlockGame : MonitorGame
         if (cleared > 0)
         {
             rows += cleared;
+            fallEvery = Mathf.Max(0.18f, fallEvery * Mathf.Pow(0.92f, cleared));   // 越救越快
             flash.text = cleared > 1 ? $"一次備份 {cleared} 排！" : "備份完成一排！";
-            flashUntil = Time.time + 1f;
+            flashUntil = Now + 1f;
             if (rows >= need) { End(false); return; }
         }
         Spawn();
@@ -143,22 +156,28 @@ public class BlockGame : MonitorGame
     protected override void Tick()
     {
         Keyboard k = Keyboard.current;
+        // 鍵盤和按鈕合在一起：剛按下動一次，按住超過 RepeatDelay 秒就連續動
+        int dir = padDir;
+        bool rot = padRot;
         if (k != null)
         {
-            if (k.leftArrowKey.wasPressedThisFrame || k.aKey.wasPressedThisFrame) Move(-1);
-            if (k.rightArrowKey.wasPressedThisFrame || k.dKey.wasPressedThisFrame) Move(1);
-            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) Rotate();
+            if (k.leftArrowKey.isPressed || k.aKey.isPressed) dir = -1;
+            else if (k.rightArrowKey.isPressed || k.dKey.isPressed) dir = 1;
+            rot |= k.upArrowKey.isPressed || k.wKey.isPressed;
             if (k.spaceKey.wasPressedThisFrame) Drop();
         }
+        if (dir != 0 && (dir != lastDir || Now >= moveAt)) { Move(dir); moveAt = Now + (dir != lastDir ? RepeatDelay : RepeatEvery); }
+        if (rot && (!lastRot || Now >= rotAt)) { Rotate(); rotAt = Now + (lastRot ? RotateEvery : RepeatDelay + 0.1f); }
+        lastDir = dir; lastRot = rot;
         if (!Running) return;
         bool fast = k != null && (k.downArrowKey.isPressed || k.sKey.isPressed);
-        if (Time.time >= nextFall)
+        if (Now >= nextFall)
         {
-            nextFall = Time.time + (fast ? 0.05f : fallEvery);
+            nextFall = Now + (fast ? 0.05f : fallEvery);
             if (Fits(piece, pos + Vector2Int.down)) pos.y--;
             else { Lock(); if (!Running) return; }
         }
-        if (Time.time > flashUntil) flash.text = "";
+        if (Now > flashUntil) flash.text = "";
         for (int x = 0; x < W; x++)
             for (int y = 0; y < H; y++)
             {
@@ -173,6 +192,21 @@ public class BlockGame : MonitorGame
             tiles[q.x, q.y].color = Kinds[kind];
             tags[q.x, q.y].text = KindNames[kind];
         }
+    }
+
+    // 按鈕按住：按下就開始動，放開或滑出按鈕就停
+    void Hold(Button b, int dir, bool rot)
+    {
+        EventTrigger t = b.gameObject.AddComponent<EventTrigger>();
+        void On(EventTriggerType type, System.Action act)
+        {
+            var e = new EventTrigger.Entry { eventID = type };
+            e.callback.AddListener(_ => act());
+            t.triggers.Add(e);
+        }
+        On(EventTriggerType.PointerDown, () => { if (dir != 0) padDir = dir; if (rot) padRot = true; });
+        On(EventTriggerType.PointerUp, () => { if (dir != 0 && padDir == dir) padDir = 0; if (rot) padRot = false; });
+        On(EventTriggerType.PointerExit, () => { if (dir != 0 && padDir == dir) padDir = 0; if (rot) padRot = false; });
     }
 
     void End(bool overflow)

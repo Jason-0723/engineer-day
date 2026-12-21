@@ -34,10 +34,13 @@ public abstract class MonitorGame : MonoBehaviour
     public void Begin(int difficulty, float seconds, Action<int, string> done)
     {
         Clear();
+        if (!homeSet) { home = area.anchoredPosition; homeSet = true; }
+        Rush = 1; Shake = 0;
         status.font = F;   // 場景裡烤的是手寫體，換成內文字體並拿掉加粗疊影
         if (status.TryGetComponent(out ThickText thick)) thick.enabled = false;
         this.difficulty = difficulty;
-        until = Time.time + seconds;
+        frozen = 0;
+        until = Now + seconds;
         onDone = done;
         running = true;
         lastSec = -1;
@@ -50,13 +53,33 @@ public abstract class MonitorGame : MonoBehaviour
     protected abstract void TimeUp();        // 時間到了怎麼算星星
     public abstract void AutoPlay();         // 給自動試玩：做一個正確的動作
 
-    protected float Left => until - Time.time;
+    // 摸魚、回訊息的時候遊戲會停下來：frozen 記「總共停了幾秒」，Now 就是扣掉停頓之後的時間
+    // 小遊戲裡全部用 Now 不用 Time.time，停下來的時候怪物、倒數才會一起停
+    float frozen;
+    public bool Frozen { get; set; }
+    protected float Now => Time.time - frozen;
+    public virtual void AddTime(float seconds) => until += seconds;
+
+    // 壓力（導演設定）：Rush > 1 時 Now 跑得比真實時間快，怪物、掉落、倒數全部一起變快；Shake 是螢幕晃動的像素
+    public float Rush { get; set; } = 1;
+    public float Shake { get; set; }
+    Vector2 home; bool homeSet;
+
+    protected float Left => until - Now;
     public float TimeLeft => Mathf.Max(0, Left);   // 給 OfficeLife：最後 10 秒畫面變緊張
 
     // Unity 每一格畫面自動呼叫一次（大約一秒 60 次以上）
     void Update()
     {
         if (!running) return;
+        if (Frozen)
+        {
+            frozen += Time.deltaTime;
+            status.text = $"{Goal()}　　暫停中（還有 {Mathf.CeilToInt(Mathf.Max(0, Left))} 秒）";
+            return;
+        }
+        frozen -= Time.deltaTime * (Rush - 1);   // frozen 變負的＝Now 多走了
+        area.anchoredPosition = home + UnityEngine.Random.insideUnitCircle * Shake;
         int sec = Mathf.CeilToInt(Mathf.Max(0, Left));
         status.text = $"{Goal()}　　剩 {sec} 秒";
         // Update 一秒跑很多次，所以記住上一次的秒數，數字真的變了才響一聲
@@ -78,8 +101,17 @@ public abstract class MonitorGame : MonoBehaviour
         onDone?.Invoke(stars, summary);
     }
 
+    // 試玩中途離開：不算成績
+    public void Quit()
+    {
+        running = false;
+        Clear();
+        status.text = "";
+    }
+
     void Clear()
     {
+        if (homeSet) area.anchoredPosition = home;
         foreach (Transform c in area) Destroy(c.gameObject);
     }
 

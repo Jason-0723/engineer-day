@@ -78,8 +78,8 @@ public class SortGame : MonitorGame
     void Show()
     {
         cardText.text = deck[index].text;
-        cardUntil = Time.time + PerCard;
-        until = Time.time + PerCard * (deck.Count - index);   // 總時間跟著剩下的張數走
+        cardUntil = Now + PerCard;
+        until = Now + PerCard * (deck.Count - index);   // 總時間跟著剩下的張數走
     }
 
     void Answer(int k)
@@ -98,7 +98,7 @@ public class SortGame : MonitorGame
     }
 
     protected override string Goal() => $"第 {Mathf.Min(index + 1, deck.Count)} / {deck.Count} 則　答對 {correct}";
-    protected override void Tick() { if (Time.time >= cardUntil) Answer(-1); }   // 想太久＝沒處理
+    protected override void Tick() { if (Now >= cardUntil) Answer(-1); }   // 想太久＝沒處理
     protected override void TimeUp() => Done();
     public override void AutoPlay() => Answer(deck[index].answer);
 }

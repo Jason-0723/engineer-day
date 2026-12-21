@@ -25,7 +25,7 @@ public class BossGame : MonitorGame
     bool mailBad;
     int hp, allyStep;
     float total, nextFoe, nextMail, mailUntil, bannerUntil, bugsUntil, fakesUntil;
-    const float ServerX = 385, Help = 6;
+    const float ServerX = 385, Help = 3;   // 同事幫忙的秒數（2026-12-21 試玩：太簡單，同事又幫太多）
 
     static readonly (string from, string subject, bool bad)[] Mails =
     {
@@ -38,13 +38,14 @@ public class BossGame : MonitorGame
         ("總務 <office@company.com>", "冰箱裡的布丁是誰的？", false),
     };
 
+
     protected override void Setup()
     {
         foes.Clear();
         hp = 100; allyStep = Rescues = 0; mail = null;
         total = Left;
         bugsUntil = fakesUntil = bannerUntil = 0;
-        nextFoe = Time.time + 1; nextMail = Time.time + 5;
+        nextFoe = Now + 1; nextMail = Now + 5;
         Box(new Color(0.1f, 0.1f, 0.15f), Vector2.zero, new Vector2(900, 400)).GetComponent<Image>().raycastTarget = false;
         Label("公司伺服器", 18, Color.white, new Vector2(-365, 178), new Vector2(140, 34)).raycastTarget = false;
         Box(new Color(1, 1, 1, 0.15f), new Vector2(0, 178), new Vector2(560, 20)).GetComponent<Image>().raycastTarget = false;
@@ -69,29 +70,29 @@ public class BossGame : MonitorGame
         bar.sizeDelta = new Vector2(5.6f * hp, 20);
         bar.anchoredPosition = new Vector2(-280 + 2.8f * hp, 178);
         bar.GetComponent<Image>().color = hp > 50 ? Green : hp > 25 ? Gold : Red;
-        if (Time.time > bannerUntil) banner.gameObject.SetActive(false);
+        if (Now > bannerUntil) banner.gameObject.SetActive(false);
 
         if (done > 0.25f * (allyStep + 1) && allyStep < 3) Ally(allyStep++);
 
-        if (Time.time >= nextFoe)
+        if (Now >= nextFoe)
         {
-            nextFoe = Time.time + Mathf.Lerp(1.0f, 0.6f, done);   // 越接近下班越亂
+            nextFoe = Now + Mathf.Lerp(0.7f, 0.32f, done);   // 越接近下班越亂
             Spawn();
         }
-        if (!mail && Time.time >= nextMail) OpenMail();
-        if (mail && Time.time > mailUntil) { if (mailBad) Hit(5); CloseMail(); }
+        if (!mail && Now >= nextMail) OpenMail();
+        if (mail && Now > mailUntil) { if (mailBad) Hit(5); CloseMail(); }
 
-        float speed = 85 + difficulty * 5 + done * 25;
+        float speed = 150 + difficulty * 7 + done * 90;   // 2026-12-22 試玩：怪跑快一點，越接近下班越快
         for (int i = foes.Count - 1; i >= 0 && Running; i--)
         {
             Foe f = foes[i];
             Vector2 p = f.rt.anchoredPosition;
             p.x += speed * Time.deltaTime;
-            p.y = f.y + (f.kind == Kind.Bug ? Mathf.Sin(Time.time * 4 + f.phase) * 22 : 0);
+            p.y = f.y + (f.kind == Kind.Bug ? Mathf.Sin(Now * 4 + f.phase) * 22 : 0);
             f.rt.anchoredPosition = p;
-            bool helped = p.x > -250 && (f.kind == Kind.Bug && Time.time < bugsUntil || f.kind == Kind.Fake && Time.time < fakesUntil);
+            bool helped = p.x > -250 && (f.kind == Kind.Bug && Now < bugsUntil || f.kind == Kind.Fake && Now < fakesUntil);
             if (helped) Remove(f);
-            else if (p.x >= ServerX) { Remove(f); if (f.kind != Kind.Client) Hit(8); }
+            else if (p.x >= ServerX) { Remove(f); if (f.kind != Kind.Client) Hit(10); }
         }
     }
 
@@ -132,7 +133,7 @@ public class BossGame : MonitorGame
     {
         var m = Mails[Random.Range(0, Mails.Length)];
         mailBad = m.bad;
-        mailUntil = Time.time + 6;
+        mailUntil = Now + 4.5f;
         mail = Box(Paper, new Vector2(Random.Range(-200f, 120f), Random.Range(-60f, 60f)), new Vector2(440, 160));
         Label(m.from, 22, new Color32(0x6a, 0x64, 0x58, 255), new Vector2(0, 56), new Vector2(416, 34), mail, TextAnchor.MiddleLeft);
         Label(m.subject, 25, Ink, new Vector2(0, 16), new Vector2(416, 42), mail, TextAnchor.MiddleLeft);
@@ -154,7 +155,7 @@ public class BossGame : MonitorGame
     {
         Destroy(mail.gameObject);
         mail = null;
-        nextMail = Time.time + Random.Range(4f, 6f);
+        nextMail = Now + Random.Range(2.5f, 4f);
     }
 
     // 這週種的因，現在結果
@@ -163,18 +164,18 @@ public class BossGame : MonitorGame
         bool comes = who == 0 ? Has("taught_suzie") : who == 1 ? Has("mentor") : !Has("lied");
         if (who == 0)
         {
-            if (comes) fakesUntil = Time.time + Help;
+            if (comes) fakesUntil = Now + Help;
             Say(comes ? "小美：「你教過我 API！假的請求我來擋！」" : "小美：「API⋯⋯是一種啤酒嗎？」（幫不上忙）", comes ? Green : Ink);
         }
         else if (who == 1)
         {
-            if (comes) bugsUntil = Time.time + Help;
+            if (comes) bugsUntil = Now + Help;
             Say(comes ? "阿傑：「徒弟別怕，蟲交給學長！」" : "阿傑：「你沒說要幫忙，我就先去買飲料了。」", comes ? Green : Ink);
         }
         else
         {
-            if (comes) hp = Mathf.Min(100, hp + 25);
-            Say(comes ? "瑪莎：「你說話算話，客戶我先安撫！」（伺服器 +25%）" : "瑪莎：「你上次也說『今天一定好』。」（已讀）", comes ? Green : Ink);
+            if (comes) hp = Mathf.Min(100, hp + 10);
+            Say(comes ? "瑪莎：「你說話算話，客戶我先安撫！」（伺服器 +10%）" : "瑪莎：「你上次也說『今天一定好』。」（已讀）", comes ? Green : Ink);
         }
         if (comes) Rescues++;
     }
@@ -184,13 +185,13 @@ public class BossGame : MonitorGame
         banner.GetComponent<Image>().color = c;
         bannerText.text = text;
         banner.gameObject.SetActive(true);
-        bannerUntil = Time.time + 3.5f;
+        bannerUntil = Now + 3.5f;
     }
 
     protected override void TimeUp()
     {
         string help = Rescues > 0 ? $"，{Rescues} 個同事來幫你" : "，全靠自己";
-        Finish(hp >= 65 ? 3 : hp >= 30 ? 2 : 1, $"18:00！伺服器還剩 {hp}%{help}");
+        Finish(hp >= 70 ? 3 : hp >= 40 ? 2 : 1, $"18:00！伺服器還剩 {hp}%{help}");
     }
 
     // 自動試玩：先處理信，再點最靠近伺服器的壞東西

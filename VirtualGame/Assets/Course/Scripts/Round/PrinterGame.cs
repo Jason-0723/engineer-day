@@ -7,11 +7,13 @@ using UnityEngine.UI;
 public class PrinterGame : MonitorGame
 {
     public override string Title => "修印表機";
-    public override string HowTo => "你是資工的，所以你會修印表機（大家都這樣想）。\n看螢幕上的錯誤訊息，選一招對付它。\n修好 5 個毛病就過關；選錯，印表機會更生氣。";
-    public override string Controls => "滑鼠左鍵　選一招";
+    public override string HowTo => "你是資工的，所以你會修印表機（大家都這樣想）。\n看螢幕上的錯誤訊息，對照右邊貼的「維修小抄」選一招。\n修好 5 個毛病就過關；選錯 3 次印表機就罷工。";
+    public override string Controls => "滑鼠左鍵　選一招（看右上角的維修小抄）";
 
     const int Need = 5;
     static readonly string[] Tools = { "重開機", "拔插頭再插", "拍它一下", "換紙", "好好跟它講" };
+    // 維修小抄：每一招治哪一類毛病。以前只能亂猜（2026-12-21 試玩：讓玩家摸不著頭緒）
+    static readonly string[] Hints = { "卡住不動、等很久、說它離線", "連電源鍵都沒反應", "卡紙、有東西卡住、關不緊", "跟紙有關的怪事", "它在鬧脾氣、故意刁難你" };
     // 訊息、正確的招（Tools 的編號）、修好之後印出來的東西
     static readonly (string text, int tool, string done)[] Faults =
     {
@@ -37,6 +39,10 @@ public class PrinterGame : MonitorGame
     RectTransform body;
     float shake;
 
+    RectTransform note;
+    // 給測試：印表機（含搖晃）右緣不能蓋到維修小抄（2026-12-21 試玩：小抄蓋住印表機的字）
+    public bool NoteClear => body.anchoredPosition.x + body.sizeDelta.x / 2 < note.anchoredPosition.x - note.sizeDelta.x / 2;
+
     protected override void Setup()
     {
         order.Clear();
@@ -46,13 +52,19 @@ public class PrinterGame : MonitorGame
         shake = 0;
 
         // 印表機：機身、出紙口、紙、面板
-        body = Box(new Color32(0xd9, 0xd6, 0xcc, 255), new Vector2(0, 55), new Vector2(760, 190));
+        body = Box(new Color32(0xd9, 0xd6, 0xcc, 255), new Vector2(-150, 55), new Vector2(560, 190));
         Box(new Color32(0x3a, 0x3d, 0x44, 255), new Vector2(0, -78), new Vector2(620, 16), body);
-        RectTransform lcd = Box(new Color32(0x1d, 0x33, 0x2b, 255), new Vector2(0, 30), new Vector2(680, 90), body);
-        screen = Label("", 26, new Color32(0x9c, 0xf2, 0xb4, 255), Vector2.zero, new Vector2(660, 84), lcd);
-        mood = Label("", 24, Ink, new Vector2(0, -42), new Vector2(680, 40), body);
-        RectTransform sheet = Box(Color.white, new Vector2(0, -78), new Vector2(580, 56));
-        paper = Label("（出紙口空空的）", 22, Ink, Vector2.zero, new Vector2(570, 52), sheet);
+        RectTransform lcd = Box(new Color32(0x1d, 0x33, 0x2b, 255), new Vector2(0, 30), new Vector2(520, 90), body);
+        screen = Label("", 24, new Color32(0x9c, 0xf2, 0xb4, 255), Vector2.zero, new Vector2(500, 84), lcd);
+        mood = Label("", 22, Ink, new Vector2(0, -42), new Vector2(520, 40), body);
+        RectTransform sheet = Box(Color.white, new Vector2(-150, -78), new Vector2(540, 56));
+        paper = Label("（出紙口空空的）", 20, Ink, Vector2.zero, new Vector2(530, 52), sheet);
+        // 便利貼小抄
+        note = Box(new Color32(0xff, 0xec, 0x8a, 255), new Vector2(300, 40), new Vector2(290, 250));
+        note.localRotation = Quaternion.Euler(0, 0, 2);
+        Label("維修小抄（前輩留的）", 19, Ink, new Vector2(0, 105), new Vector2(270, 28), note);
+        for (int i = 0; i < Tools.Length; i++)
+            Label($"<b>{Tools[i]}</b>：{Hints[i]}", 16, Ink, new Vector2(0, 66 - i * 42), new Vector2(272, 40), note, TextAnchor.MiddleLeft);
         for (int i = 0; i < Tools.Length; i++)
         {
             int k = i;
@@ -83,7 +95,8 @@ public class PrinterGame : MonitorGame
         {
             anger++;
             shake = 0.5f;
-            paper.text = $"「{Tools[tool]}」沒有用，它更生氣了";
+            paper.text = $"「{Tools[tool]}」沒用！這種毛病要「{Tools[f.tool]}」";
+            at++;   // 換下一個毛病，不用一直猜同一題
             Oops();
             if (anger >= 3) { Finish(0, "印表機罷工了。大家決定用手抄。"); return; }
         }
@@ -95,7 +108,7 @@ public class PrinterGame : MonitorGame
     protected override void Tick()
     {
         shake = Mathf.Max(0, shake - Time.deltaTime);
-        body.anchoredPosition = new Vector2(Mathf.Sin(Time.time * 70) * shake * 24, 55);
+        body.anchoredPosition = new Vector2(-150 + Mathf.Sin(Now * 70) * shake * 24, 55);   // 印表機在左半邊，右邊留給小抄
     }
 
     protected override void TimeUp() => Finish(fixedCount >= 4 ? 1 : 0, $"時間到，修好 {fixedCount} 個毛病。剩下的用踹的。");

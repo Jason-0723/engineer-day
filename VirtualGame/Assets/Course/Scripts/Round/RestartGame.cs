@@ -47,20 +47,20 @@ public class RestartGame : MonitorGame
         for (int i = 0; i < len; i++) seq.Add(Random.Range(0, Names.Length));
         pos = 0;
         flashIndex = 0;
-        nextFlash = Time.time + 0.6f;
+        nextFlash = Now + 0.6f;
         hint.text = $"第 {round + 1} 回合：看燈⋯⋯（{len} 個）";
         foreach (Image l in lights) l.color = Color.gray;
     }
 
     protected override void Tick()
     {
-        if (flashIndex < 0 || Time.time < nextFlash) return;
+        if (flashIndex < 0 || Now < nextFlash) return;
         foreach (Image l in lights) l.color = Color.gray;
         // 每一步：亮 0.7 個節拍、暗 0.3 個節拍，連續兩次同一台也看得出來
         int step = flashIndex / 2;
         if (step >= seq.Count) { flashIndex = -1; hint.text = "換你了！照順序點"; return; }
-        if (flashIndex % 2 == 0) { lights[seq[step]].color = Gold; nextFlash = Time.time + Step * 0.7f; }
-        else nextFlash = Time.time + Step * 0.3f;
+        if (flashIndex % 2 == 0) { lights[seq[step]].color = Gold; nextFlash = Now + Step * 0.7f; }
+        else nextFlash = Now + Step * 0.3f;
         flashIndex++;
     }
 
@@ -83,7 +83,7 @@ public class RestartGame : MonitorGame
     {
         if (++round >= 3) { Finish(cleared, $"三回合成功 {cleared} 次"); return; }
         NewRound();
-        nextFlash = Time.time + 1.0f;
+        nextFlash = Now + 1.0f;
     }
 
     protected override string Goal() => $"第 {Mathf.Min(round + 1, 3)} / 3 回合　成功 {cleared}";

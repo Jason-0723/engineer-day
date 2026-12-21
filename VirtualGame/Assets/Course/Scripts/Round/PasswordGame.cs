@@ -40,7 +40,7 @@ public class PasswordGame : MonitorGame
 
     void Show()
     {
-        foreach (var (b, _) in buttons) Destroy(b.gameObject);
+        foreach (var (b, _) in buttons) if (b) Destroy(b.gameObject);   // 試玩結束時 Clear 已經刪掉了
         buttons.Clear();
         var order = new List<int> { 0, 1, 2 };
         CampaignDirector.Shuffle(order, new System.Random());

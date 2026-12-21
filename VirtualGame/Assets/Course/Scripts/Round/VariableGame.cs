@@ -18,6 +18,7 @@ public class VariableGame : MonitorGame
     {
         rounds = 4 + difficulty;
         index = correct = 0;
+        buttons.Clear();   // 上一局（例如試玩）的按鈕已經被 Clear 刪掉了，不清掉的話 Next 會去刪已經不存在的東西
         Label("「訂單數」是一個盒子。程式從上往下跑完，盒子裡是多少？", 22, Ink, new Vector2(0, 175), new Vector2(880, 34));
         Box(new Color32(0x2b, 0x21, 0x18, 255), new Vector2(-170, 40), new Vector2(480, 230));
         code = Label("", 26, new Color32(0xb8, 0xec, 0xc9, 255), new Vector2(-170, 40), new Vector2(440, 210), null, TextAnchor.MiddleLeft);
@@ -27,7 +28,7 @@ public class VariableGame : MonitorGame
 
     void Next()
     {
-        foreach (Button b in buttons) Destroy(b.gameObject);
+        foreach (Button b in buttons) if (b) Destroy(b.gameObject);
         buttons.Clear();
         int v = Random.Range(1, 6);
         var lines = new List<string> { $"訂單數 = {v}" };

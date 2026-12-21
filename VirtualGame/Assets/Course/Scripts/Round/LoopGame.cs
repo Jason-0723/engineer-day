@@ -38,7 +38,7 @@ public class LoopGame : MonitorGame
 
     void Next()
     {
-        foreach (Button b in bodyButtons) Destroy(b.gameObject);
+        foreach (Button b in bodyButtons) if (b) Destroy(b.gameObject);   // 試玩結束時 Clear 已經刪掉了
         bodyButtons.Clear();
         var pool = new List<string>(Bodies);
         CampaignDirector.Shuffle(pool, new System.Random());

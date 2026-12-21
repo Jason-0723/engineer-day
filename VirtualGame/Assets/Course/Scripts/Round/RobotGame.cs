@@ -89,15 +89,15 @@ public class RobotGame : MonitorGame
         tries++;
         robot = Vector2Int.zero;
         step = 0;
-        nextStep = Time.time + 0.25f;
+        nextStep = Now + 0.25f;
         Paint();
     }
 
     // override＝把骨架規定的 Tick 寫成這一關的內容。還沒到下一步的時間就先離開，所以看起來是一步一步走
     protected override void Tick()
     {
-        if (step < 0 || Time.time < nextStep) return;
-        nextStep = Time.time + 0.28f;
+        if (step < 0 || Now < nextStep) return;
+        nextStep = Now + 0.28f;
         // 指令全部走完：停在客人那格才算送到
         if (step >= program.Count)
         {

@@ -39,7 +39,7 @@ public class LoadGame : MonitorGame
             fill.rectTransform.anchoredPosition = Vector2.zero;
             bars[i] = fill;
         }
-        nextSpawn = Time.time;
+        nextSpawn = Now;
     }
 
     protected override string Goal() => $"撐住尖峰！已處理 {served} 張訂單";
@@ -47,9 +47,9 @@ public class LoadGame : MonitorGame
     protected override void Tick()
     {
         float every = Mathf.Max(0.35f, 0.85f - difficulty * 0.12f);
-        if (Time.time >= nextSpawn)
+        if (Now >= nextSpawn)
         {
-            nextSpawn = Time.time + every;
+            nextSpawn = Now + every;
             queue.Add(Kinds[Random.Range(0, Kinds.Length)]);
             if (queue.Count > 6) { Finish(served >= 12 ? 1 : 0, "訂單堆太多沒人處理，App 卡住了"); return; }
         }

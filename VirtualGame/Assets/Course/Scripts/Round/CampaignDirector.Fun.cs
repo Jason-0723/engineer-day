@@ -117,11 +117,12 @@ public partial class CampaignDirector
         }
         Ui.Label(page, PlayTime, 24, grey, top, new Vector2(60, -672), new Vector2(560, 50), f, TextAnchor.MiddleLeft);
         bool go = false;
-        Ui.Button(page, "再玩一次", Gold, Ink, new Vector2(410, -318), new Vector2(300, 70), f, () => go = true);
+        Ui.Button(page, "結局收集", Gold, Ink, new Vector2(410, -318), new Vector2(300, 70), f, () => go = true);
         Reading = rank + why;
         WaitingContinue = true;
         while (!go && WaitingContinue) yield return null;
         WaitingContinue = false;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        Destroy(page.gameObject);
+        yield return GalleryThenRestart();
     }
 }

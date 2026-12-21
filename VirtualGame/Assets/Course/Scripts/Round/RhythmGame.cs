@@ -20,7 +20,11 @@ public class RhythmGame : MonitorGame
     static readonly string[] Keys = { "A  ←", "S  ↓", "D  →" };
     static readonly float[] LaneX = { -290, -110, 70 };
     const float LaneW = 160;
-    const float LineY = -130, Speed = 230, Window = 42, Beat = 0.6f;
+    const float LineY = -130, Window = 42;
+    // 由慢到快（2026-12-21 試玩）：一開始 1 秒一拍、慢慢掉，最後 0.45 秒一拍、掉得很快
+    float Ramp => total > 0 ? (float)spawned / total : 0;
+    float Speed => Mathf.Lerp(120f, 290f, Ramp);
+    float Beat => Mathf.Lerp(1.0f, 0.45f, Ramp);
 
     class Note { public RectTransform rt; public int lane; public int word; }
     readonly List<Note> notes = new List<Note>();
@@ -35,7 +39,7 @@ public class RhythmGame : MonitorGame
     protected override void Setup()
     {
         notes.Clear();
-        total = 24 + difficulty * 4;
+        total = 34 + difficulty * 6;
         spawned = hit = missed = streak = beat = 0;
         if (!beep) { beep = gameObject.AddComponent<AudioSource>(); beep.volume = 0.5f; tick = ProceduralAudio.Tick(false); tickHigh = ProceduralAudio.Tick(true); }
         Box(new Color(0.13f, 0.1f, 0.2f), Vector2.zero, new Vector2(900, 400)).GetComponent<Image>().raycastTarget = false;
@@ -52,7 +56,7 @@ public class RhythmGame : MonitorGame
             plain[i] = Label("", 22, Color.white, new Vector2(310, 10 - i * 66), new Vector2(280, 62), null, TextAnchor.MiddleLeft);
             plain[i].raycastTarget = false;
         }
-        nextBeat = Time.time + 1f;
+        nextBeat = Now + 2.5f;
     }
 
     protected override string Goal() => $"打中 {hit} / {total}";
@@ -68,7 +72,7 @@ public class RhythmGame : MonitorGame
         }
         if (!Running) return;
         // 節拍器：每一拍響一聲，四拍一個重音；拍子上丟一個術語（難度高時偶爾兩個）
-        if (Time.time >= nextBeat)
+        if (Now >= nextBeat)
         {
             nextBeat += Beat;
             beep.PlayOneShot(beat++ % 4 == 0 ? tickHigh : tick);
@@ -85,7 +89,7 @@ public class RhythmGame : MonitorGame
                 missed++; streak = 0;
             }
         }
-        for (int i = 0; i < plain.Length; i++) if (Time.time > plainUntil[i]) plain[i].text = "";
+        for (int i = 0; i < plain.Length; i++) if (Now > plainUntil[i]) plain[i].text = "";
         combo.text = streak >= 3 ? $"{streak} 連擊！" : "";
         if (spawned >= total && notes.Count == 0) End();
     }
@@ -111,7 +115,7 @@ public class RhythmGame : MonitorGame
         hit++; streak++;
         int slot = hit % plain.Length;
         plain[slot].text = $"<b>{Words[n.word].word}</b>\n{Words[n.word].plain}";
-        plainUntil[slot] = Time.time + 1.8f;
+        plainUntil[slot] = Now + 1.8f;
     }
 
     void End()
